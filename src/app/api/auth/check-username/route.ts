@@ -24,4 +24,4 @@ export async function GET(req: NextRequest) {
     available,
     reason: available ? "Username is available." : "That username is already taken.",
   });
-}
+} 

@@ -162,7 +162,7 @@ function SignupWizard() {
     <div className="min-h-screen bg-[var(--bg)] px-4 py-7 text-[var(--text)]">
       <div className="mx-auto flex max-w-5xl items-center justify-between pb-5">
         <Link href="/" className="text-sm font-extrabold text-[var(--primary)] hover:underline">
-          ← Back to OBSIDRAX
+          ← Back to Sign In
         </Link>
         <ThemeToggle />
       </div>

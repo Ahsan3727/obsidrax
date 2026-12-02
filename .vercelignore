@@ -1,0 +1,16 @@
+# Exclude local secrets, legacy archive, prototype HTMLs, and docs from Vercel CLI uploads
+.env
+.env.local
+.env.*.local
+.env.example
+.vercel/
+.next/
+node_modules/
+project.zip
+/uploads/
+obsidrax-admin.html
+obsidrax_premium_dashboard.html
+index.htm
+IMPLEMENTATION_PLAN.md
+tests/
+.github/

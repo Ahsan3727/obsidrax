@@ -19,6 +19,9 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
+# Vercel CLI local project & env pulls
+.vercel/
+
 # Legacy archive / root uploads folder
 project.zip
 /uploads/

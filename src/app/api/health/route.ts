@@ -20,6 +20,7 @@ export async function GET() {
     dbIsolatedGuardTriggered: Boolean(status.dbBlockedReason),
     dbNotice: status.dbBlockedReason,
     cloudinaryConfigured: status.cloudinaryConfigured,
-    phase5FinancialModulesGated: true,
+    walletLedgerActive: true,
+    automatedRoiPayoutsDisabled: true,
   });
 }

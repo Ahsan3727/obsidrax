@@ -88,21 +88,48 @@ export const NETWORK_LEVELS: NetworkLevelConcept[] = [
   { level: "Level 05", relationship: "5th-tier downline", sampleRatePct: 1, sampleNodes: 1 },
 ];
 
+export const BANK_OPTIONS = [
+  "HBL",
+  "UBL",
+  "MCB",
+  "Allied Bank",
+  "Bank Alfalah",
+  "Standard Chartered",
+  "Faysal Bank",
+  "JazzCash",
+  "EasyPaisa",
+  "SadaPay",
+  "NayaPay",
+  "Other",
+] as const;
+
 export const FAQ_ITEMS = [
   {
-    q: "Are deposits, withdrawals, or real-money payouts active?",
-    a: "No. Financial ledger, deposit collection, and withdrawal payout flows are intentionally gated in Phase 5 pending business-model and regulatory clearance.",
+    q: "How do deposits and receipt verification work?",
+    a: "Send funds to the designated transfer account, submit the transaction reference and upload your receipt photo. Receipts are stored privately via authenticated upload signing and reviewed by Finance/Owner staff before crediting your wallet.",
   },
   {
-    q: "Are Parrot Lab rates or Team Network percentages real returns?",
-    a: "No. Both Parrot Lab and Team Network are informational/reference UI displays only. No automated daily ROI or referral cash commission is calculated or paid.",
+    q: "How do withdrawals and balance holds work?",
+    a: "When you request a withdrawal, the requested amount is atomically moved into a temporary hold inside a database transaction to prevent duplicate requests. Once settled, the bank reference is recorded; if rejected, the full held amount returns to your available balance.",
+  },
+  {
+    q: "Are Parrot Lab rates or Team Network percentages automated cash payouts?",
+    a: "No. Parrot Lab and Team Network are informational concept displays and referral-invite trackers only. No automated daily ROI or multi-level deposit commission payouts run on user balances.",
   },
   {
     q: "Do giveaways require any purchase or deposit?",
-    a: "No. All giveaways are strictly free to enter for eligible verified members, with random selection executed server-side using crypto.randomInt.",
+    a: "No. All giveaways are strictly free to enter for active members, with winners drawn server-side using crypto.randomInt.",
   },
   {
     q: "How do I contact support?",
-    a: "Use the Support tab on your member dashboard to open a ticket directly with the support team.",
+    a: "Open the Support section on your member dashboard to create a ticket and chat directly with our support team.",
   },
 ];
+
+export function formatPkr(paisa: number): string {
+  const whole = Math.round(paisa) / 100;
+  return `PKR ${whole.toLocaleString("en-PK", {
+    minimumFractionDigits: whole % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+}

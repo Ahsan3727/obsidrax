@@ -18,24 +18,32 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Drawer, Modal } from "@/components/ui/Overlay";
+import { launchConfetti } from "@/components/ui/confetti";
 import { useTheme, useToast } from "@/components/Providers";
 import { ADMIN_ROLES, PERMISSION_MATRIX, can, type AdminRole } from "@/lib/rbac";
+import { formatPkr } from "@/lib/reference";
 import type {
   AnnouncementDTO,
   AuditLogDTO,
+  DepositDTO,
   GiveawayDTO,
+  LedgerEntryDTO,
   PlatformSettingsDTO,
   PromoDTO,
   SupportTicketDTO,
   UserDTO,
+  WalletDTO,
+  WithdrawalDTO,
 } from "@/lib/store";
 
 export function UsersSection({
   users,
+  wallets = {},
   role,
   onRefresh,
 }: {
   users: UserDTO[];
+  wallets?: Record<string, WalletDTO>;
   role: AdminRole;
   onRefresh: () => void;
 }) {
@@ -47,6 +55,9 @@ export function UsersSection({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [drawerUser, setDrawerUser] = useState<UserDTO | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
+  const [adjAmount, setAdjAmount] = useState("");
+  const [adjReason, setAdjReason] = useState("");
+  const [adjLoading, setAdjLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
 
   const [newName, setNewName] = useState("");
@@ -262,6 +273,7 @@ export function UsersSection({
                   </button>
                 </th>
                 <th className="px-4 py-3">Role</th>
+                <th className="px-4 py-3">Wallet</th>
                 <th className="px-4 py-3">
                   <button type="button" onClick={() => toggleSort("status")} className="font-extrabold">
                     Status {sortBy === "status" ? (sortDir > 0 ? "↑" : "↓") : ""}
@@ -300,6 +312,8 @@ export function UsersSection({
                       onClick={() => {
                         setDrawerUser(u);
                         setNoteDraft(u.note || "");
+                        setAdjAmount("");
+                        setAdjReason("");
                       }}
                       className="text-left hover:text-[var(--primary)]"
                     >
@@ -310,6 +324,9 @@ export function UsersSection({
                     </button>
                   </td>
                   <td className="px-4 py-3 text-xs font-bold uppercase">{u.role}</td>
+                  <td className="px-4 py-3 text-xs font-extrabold tabular-nums">
+                    {formatPkr(wallets[u.id]?.balancePaisa ?? 0)}
+                  </td>
                   <td className="px-4 py-3">
                     <Badge
                       variant={
@@ -383,11 +400,79 @@ export function UsersSection({
               <dd className="text-right font-semibold">{drawerUser.phone || "—"}</dd>
               <dt className="text-[var(--gray)]">Referral Code</dt>
               <dd className="text-right font-semibold">{drawerUser.referralCode}</dd>
+              <dt className="text-[var(--gray)]">Available Balance</dt>
+              <dd className="text-right font-extrabold tabular-nums">
+                {formatPkr(wallets[drawerUser.id]?.balancePaisa ?? 0)}
+              </dd>
+              <dt className="text-[var(--gray)]">Held (Pending WD)</dt>
+              <dd className="text-right font-semibold tabular-nums">
+                {formatPkr(wallets[drawerUser.id]?.heldPaisa ?? 0)}
+              </dd>
               <dt className="text-[var(--gray)]">Joined</dt>
               <dd className="text-right font-semibold">
                 {new Date(drawerUser.joinedAt).toLocaleDateString("en-GB")}
               </dd>
             </dl>
+
+            {role === "owner" && (
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--light)] p-3.5">
+                <div className="mb-2 text-xs font-extrabold uppercase text-[var(--gray)]">
+                  Owner Audited Wallet Adjustment
+                </div>
+                <div className="flex flex-col gap-2">
+                  <input
+                    type="number"
+                    value={adjAmount}
+                    onChange={(e) => setAdjAmount(e.target.value)}
+                    placeholder="Amount in PKR (+ credit or - debit)"
+                    className="h-9 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs"
+                  />
+                  <input
+                    value={adjReason}
+                    onChange={(e) => setAdjReason(e.target.value)}
+                    placeholder="Mandatory audit reason (4+ chars)"
+                    className="h-9 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={adjLoading}
+                    onClick={async () => {
+                      const amt = Number(adjAmount);
+                      if (!amt || adjReason.trim().length < 4) {
+                        pushToast("Enter non-zero PKR amount and 4+ char reason.", "err");
+                        return;
+                      }
+                      setAdjLoading(true);
+                      try {
+                        const res = await fetch("/api/admin/transactions", {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            userId: drawerUser.id,
+                            amountPkrSigned: amt,
+                            reason: adjReason.trim(),
+                          }),
+                        });
+                        const json = await res.json();
+                        if (!res.ok) {
+                          pushToast(json.error || "Adjustment failed", "err");
+                          return;
+                        }
+                        pushToast("Wallet adjusted & logged in audit trail.");
+                        setAdjAmount("");
+                        setAdjReason("");
+                        onRefresh();
+                      } finally {
+                        setAdjLoading(false);
+                      }
+                    }}
+                    className="h-9 rounded-lg bg-[var(--primary)] text-xs font-bold text-[var(--on-primary)]"
+                  >
+                    {adjLoading ? "Applying..." : "Apply Audited Adjustment"}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="mb-1.5 block text-xs font-extrabold uppercase text-[var(--gray)]">
@@ -787,6 +872,7 @@ export function GiveawaysSection({
       pushToast(json.error || "Action failed", "err");
       return;
     }
+    if (action === "draw") launchConfetti();
     pushToast(
       action === "draw"
         ? `Winner selected: ${json.giveaway.winnerNames.join(", ")}`
@@ -1839,26 +1925,554 @@ export function AuditSection({ logs }: { logs: AuditLogDTO[] }) {
   );
 }
 
-export function GatedTransactionsSection() {
+export function TransactionsSection({
+  deposits,
+  withdrawals,
+  ledger,
+  onRefresh,
+}: {
+  deposits: DepositDTO[];
+  withdrawals: WithdrawalDTO[];
+  ledger: LedgerEntryDTO[];
+  onRefresh: () => void;
+}) {
+  const { pushToast } = useToast();
+  const [tab, setTab] = useState<"dep" | "wd" | "ledger">("dep");
+  const [statusFilter, setStatusFilter] = useState<string>("");
+  const [query, setQuery] = useState("");
+  const [activeDeposit, setActiveDeposit] = useState<DepositDTO | null>(null);
+  const [activeWithdrawal, setActiveWithdrawal] = useState<WithdrawalDTO | null>(null);
+  const [reviewNote, setReviewNote] = useState("");
+  const [payoutRef, setPayoutRef] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const pendDepCount = deposits.filter((d) => d.status === "pending").length;
+  const pendWdCount = withdrawals.filter((w) => w.status === "pending").length;
+  const approvedDepTotal = deposits
+    .filter((d) => d.status === "approved")
+    .reduce((acc, d) => acc + d.netPaisa, 0);
+  const approvedWdTotal = withdrawals
+    .filter((w) => w.status === "approved")
+    .reduce((acc, w) => acc + w.amountPaisa, 0);
+
+  const filteredDeps = deposits.filter(
+    (d) =>
+      (!statusFilter || d.status === statusFilter) &&
+      (!query.trim() ||
+        `${d.userName} ${d.userHandle} ${d.txRef} ${d.bankName} ${d.id}`
+          .toLowerCase()
+          .includes(query.toLowerCase()))
+  );
+
+  const filteredWds = withdrawals.filter(
+    (w) =>
+      (!statusFilter || w.status === statusFilter) &&
+      (!query.trim() ||
+        `${w.userName} ${w.userHandle} ${w.bankName} ${w.payoutRef} ${w.id}`
+          .toLowerCase()
+          .includes(query.toLowerCase()))
+  );
+
+  const filteredLedger = ledger.filter(
+    (l) =>
+      !query.trim() ||
+      `${l.userId} ${l.kind} ${l.referenceId} ${l.description}`
+        .toLowerCase()
+        .includes(query.toLowerCase())
+  );
+
+  async function submitDepositDecision(decision: "approve" | "reject") {
+    if (!activeDeposit) return;
+    if (decision === "reject" && reviewNote.trim().length < 3) {
+      pushToast("Enter a rejection reason (3+ chars).", "err");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/admin/transactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "deposit",
+          id: activeDeposit.id,
+          decision,
+          note: reviewNote.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        pushToast(json.error || "Review failed", "err");
+        return;
+      }
+      pushToast(`Deposit ${activeDeposit.txRef} ${decision === "approve" ? "approved" : "rejected"}.`);
+      setActiveDeposit(null);
+      setReviewNote("");
+      onRefresh();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function submitWithdrawalDecision(decision: "approve" | "reject") {
+    if (!activeWithdrawal) return;
+    if (decision === "approve" && payoutRef.trim().length < 3) {
+      pushToast("Enter bank payout reference to approve.", "err");
+      return;
+    }
+    if (decision === "reject" && reviewNote.trim().length < 3) {
+      pushToast("Enter rejection reason to refund balance.", "err");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/admin/transactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "withdrawal",
+          id: activeWithdrawal.id,
+          decision,
+          payoutRef: payoutRef.trim(),
+          note: reviewNote.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        pushToast(json.error || "Review failed", "err");
+        return;
+      }
+      pushToast(
+        decision === "approve"
+          ? `Withdrawal ${activeWithdrawal.id} settled.`
+          : `Withdrawal rejected and balance refunded.`
+      );
+      setActiveWithdrawal(null);
+      setPayoutRef("");
+      setReviewNote("");
+      onRefresh();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
-    <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6">
-      <div className="flex items-center gap-3">
-        <div className="grid h-11 w-11 place-items-center rounded-xl bg-[var(--wait-bg)] text-[var(--wait-t)]">
-          <Lock className="h-5 w-5" />
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="text-2xl font-extrabold tracking-tight">Transactions</h1>
+        <p className="text-sm text-[var(--gray)]">
+          ACID transaction review queue with Cloudinary authenticated receipt verification.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          ["Pending deposits", String(pendDepCount)],
+          ["Pending withdrawals", String(pendWdCount)],
+          ["Approved deposits", formatPkr(approvedDepTotal)],
+          ["Settled withdrawals", formatPkr(approvedWdTotal)],
+        ].map(([label, val]) => (
+          <div
+            key={label}
+            className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"
+          >
+            <div className="text-xl font-extrabold tabular-nums">{val}</div>
+            <div className="text-xs font-semibold text-[var(--gray)]">{label}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--card)] p-1">
+          {(
+            [
+              ["dep", `Deposits (${pendDepCount})`],
+              ["wd", `Withdrawals (${pendWdCount})`],
+              ["ledger", `Ledger (${ledger.length})`],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+                tab === id
+                  ? "bg-[var(--primary)] text-[var(--on-primary)]"
+                  : "text-[var(--gray)] hover:text-[var(--text)]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
-        <div>
-          <h1 className="text-lg font-extrabold">Transactions &amp; Payouts (Phase 5 Gated)</h1>
-          <p className="text-xs text-[var(--gray)]">
-            Deposit approval, withdrawal settlement, and automated daily ROI / MLM payouts are disabled
-          </p>
+
+        <div className="flex flex-wrap gap-2">
+          {tab !== "ledger" && (
+            <div className="flex gap-1">
+              {["", "pending", "approved", "rejected"].map((st) => (
+                <button
+                  key={st || "all"}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
+                    statusFilter === st
+                      ? "bg-[var(--tint)] text-[var(--primary)]"
+                      : "border border-[var(--border)] bg-[var(--card)] text-[var(--gray)]"
+                  }`}
+                >
+                  {st || "All"}
+                </button>
+              ))}
+            </div>
+          )}
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search member, bank, ref..."
+            className="h-9 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-xs outline-none focus:border-[var(--primary)]"
+          />
         </div>
       </div>
-      <p className="mt-4 text-sm leading-relaxed text-[var(--gray)]">
-        Per the OBSIDRAX compliance &amp; security baseline, real-money ledger mutations remain locked
-        until the underlying business model and regulatory approvals are finalized. All non-financial
-        admin workflows above run against server-side APIs with Zod validation, RBAC, and audit
-        logging.
-      </p>
-    </section>
+
+      {tab === "dep" && (
+        <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-[var(--light)] text-xs font-extrabold uppercase text-[var(--gray)]">
+              <tr>
+                <th className="px-4 py-3">Member</th>
+                <th className="px-4 py-3">Bank &amp; TX Ref</th>
+                <th className="px-4 py-3">Gross / Net</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Submitted</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredDeps.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-xs text-[var(--gray)]">
+                    No deposit requests match this filter.
+                  </td>
+                </tr>
+              )}
+              {filteredDeps.map((d) => (
+                <tr key={d.id} className="border-t border-[var(--border)] hover:bg-[var(--light)]/40">
+                  <td className="px-4 py-3">
+                    <div className="font-bold">{d.userName}</div>
+                    <div className="text-xs text-[var(--gray)]">{d.userHandle}</div>
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    <div className="font-bold">{d.bankName}</div>
+                    <div className="text-[var(--gray)]">{d.txRef}</div>
+                  </td>
+                  <td className="px-4 py-3 text-xs tabular-nums">
+                    <div className="font-extrabold">{formatPkr(d.netPaisa)}</div>
+                    <div className="text-[var(--gray)]">
+                      Gross {formatPkr(d.amountPaisa)} · Fee {formatPkr(d.feePaisa)}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <Badge
+                      variant={
+                        d.status === "approved" ? "ok" : d.status === "rejected" ? "bad" : "wait"
+                      }
+                    >
+                      {d.status}
+                    </Badge>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-[var(--gray)]">
+                    {new Date(d.createdAt).toLocaleDateString("en-GB")}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDeposit(d);
+                        setReviewNote(d.note || "");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs font-bold hover:bg-[var(--light)]"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> {d.status === "pending" ? "Review" : "View"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === "wd" && (
+        <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-[var(--light)] text-xs font-extrabold uppercase text-[var(--gray)]">
+              <tr>
+                <th className="px-4 py-3">Member</th>
+                <th className="px-4 py-3">Destination Bank</th>
+                <th className="px-4 py-3">Amount</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Requested</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredWds.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-xs text-[var(--gray)]">
+                    No withdrawal requests match this filter.
+                  </td>
+                </tr>
+              )}
+              {filteredWds.map((w) => (
+                <tr key={w.id} className="border-t border-[var(--border)] hover:bg-[var(--light)]/40">
+                  <td className="px-4 py-3">
+                    <div className="font-bold">{w.userName}</div>
+                    <div className="text-xs text-[var(--gray)]">{w.userHandle}</div>
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    <div className="font-bold">{w.bankName}</div>
+                    <div className="text-[var(--gray)]">
+                      {w.accountName} · {w.accountNumber}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 font-extrabold tabular-nums">
+                    {formatPkr(w.amountPaisa)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <Badge
+                      variant={
+                        w.status === "approved" ? "ok" : w.status === "rejected" ? "bad" : "wait"
+                      }
+                    >
+                      {w.status}
+                    </Badge>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-[var(--gray)]">
+                    {new Date(w.createdAt).toLocaleDateString("en-GB")}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveWithdrawal(w);
+                        setPayoutRef(w.payoutRef || "");
+                        setReviewNote(w.note || "");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs font-bold hover:bg-[var(--light)]"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> {w.status === "pending" ? "Review" : "View"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === "ledger" && (
+        <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-[var(--light)] text-xs font-extrabold uppercase text-[var(--gray)]">
+              <tr>
+                <th className="px-4 py-3">Date</th>
+                <th className="px-4 py-3">User</th>
+                <th className="px-4 py-3">Type</th>
+                <th className="px-4 py-3">Description</th>
+                <th className="px-4 py-3 text-right">Delta</th>
+                <th className="px-4 py-3 text-right">After</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredLedger.map((e) => (
+                <tr key={e.id} className="border-t border-[var(--border)] text-xs">
+                  <td className="px-4 py-3 text-[var(--gray)]">
+                    {new Date(e.createdAt).toLocaleString("en-GB")}
+                  </td>
+                  <td className="px-4 py-3 font-bold">{e.userId}</td>
+                  <td className="px-4 py-3">
+                    <Badge variant={e.amountPaisa >= 0 ? "ok" : "wait"}>{e.kind}</Badge>
+                  </td>
+                  <td className="px-4 py-3">{e.description}</td>
+                  <td
+                    className={`px-4 py-3 text-right font-extrabold tabular-nums ${
+                      e.amountPaisa >= 0 ? "text-[var(--ok-t)]" : "text-[var(--bad-t)]"
+                    }`}
+                  >
+                    {e.amountPaisa >= 0 ? "+" : ""}
+                    {formatPkr(e.amountPaisa)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                    {formatPkr(e.balanceAfterPaisa)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Drawer
+        open={Boolean(activeDeposit)}
+        title={activeDeposit ? `Deposit ${activeDeposit.txRef}` : ""}
+        subtitle={activeDeposit ? `${activeDeposit.userName} · ${activeDeposit.bankName}` : ""}
+        onClose={() => setActiveDeposit(null)}
+      >
+        {activeDeposit && (
+          <div className="flex flex-col gap-4 text-sm">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-xl bg-[var(--light)] p-3.5 text-xs">
+              <dt className="text-[var(--gray)]">Sender</dt>
+              <dd className="text-right font-bold">
+                {activeDeposit.accountName} ({activeDeposit.accountNumber})
+              </dd>
+              <dt className="text-[var(--gray)]">Gross Amount</dt>
+              <dd className="text-right font-bold tabular-nums">{formatPkr(activeDeposit.amountPaisa)}</dd>
+              <dt className="text-[var(--gray)]">Fee</dt>
+              <dd className="text-right tabular-nums">{formatPkr(activeDeposit.feePaisa)}</dd>
+              <dt className="text-[var(--gray)]">Net Wallet Credit</dt>
+              <dd className="text-right text-sm font-extrabold text-[var(--primary)] tabular-nums">
+                {formatPkr(activeDeposit.netPaisa)}
+              </dd>
+              <dt className="text-[var(--gray)]">Status</dt>
+              <dd className="text-right">
+                <Badge
+                  variant={
+                    activeDeposit.status === "approved"
+                      ? "ok"
+                      : activeDeposit.status === "rejected"
+                        ? "bad"
+                        : "wait"
+                  }
+                >
+                  {activeDeposit.status}
+                </Badge>
+              </dd>
+            </dl>
+
+            <div>
+              <div className="mb-1.5 text-xs font-extrabold uppercase text-[var(--gray)]">
+                Authenticated Payment Proof
+              </div>
+              {activeDeposit.receiptPublicId ? (
+                <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--light)]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`/api/uploads/view?depositId=${encodeURIComponent(activeDeposit.id)}`}
+                    alt={`Receipt for ${activeDeposit.txRef}`}
+                    className="max-h-72 w-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-[var(--border)] p-4 text-center text-xs text-[var(--gray)]">
+                  No Cloudinary receipt attached (sandbox seed record).
+                </div>
+              )}
+            </div>
+
+            {activeDeposit.status === "pending" ? (
+              <div className="flex flex-col gap-3 border-t border-[var(--border)] pt-3">
+                <textarea
+                  rows={2}
+                  value={reviewNote}
+                  onChange={(e) => setReviewNote(e.target.value)}
+                  placeholder="Optional approval note or mandatory rejection reason..."
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => submitDepositDecision("approve")}
+                    className="h-10 rounded-xl bg-[var(--ok-t)] text-xs font-bold text-white"
+                  >
+                    Approve &amp; Credit
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => submitDepositDecision("reject")}
+                    className="h-10 rounded-xl bg-[var(--bad-t)] text-xs font-bold text-white"
+                  >
+                    Reject Request
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[var(--light)] p-3 text-xs text-[var(--gray)]">
+                Reviewed by <b>{activeDeposit.reviewedBy || "Staff"}</b>
+                {activeDeposit.note ? ` · Note: ${activeDeposit.note}` : ""}
+              </div>
+            )}
+          </div>
+        )}
+      </Drawer>
+
+      <Drawer
+        open={Boolean(activeWithdrawal)}
+        title={activeWithdrawal ? `Withdrawal ${activeWithdrawal.id}` : ""}
+        subtitle={
+          activeWithdrawal ? `${activeWithdrawal.userName} · ${activeWithdrawal.bankName}` : ""
+        }
+        onClose={() => setActiveWithdrawal(null)}
+      >
+        {activeWithdrawal && (
+          <div className="flex flex-col gap-4 text-sm">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-xl bg-[var(--light)] p-3.5 text-xs">
+              <dt className="text-[var(--gray)]">Recipient Bank</dt>
+              <dd className="text-right font-bold">{activeWithdrawal.bankName}</dd>
+              <dt className="text-[var(--gray)]">Account Title</dt>
+              <dd className="text-right font-bold">{activeWithdrawal.accountName}</dd>
+              <dt className="text-[var(--gray)]">Account / IBAN</dt>
+              <dd className="text-right font-bold">{activeWithdrawal.accountNumber}</dd>
+              <dt className="text-[var(--gray)]">Held Amount</dt>
+              <dd className="text-right text-sm font-extrabold text-[var(--primary)] tabular-nums">
+                {formatPkr(activeWithdrawal.amountPaisa)}
+              </dd>
+            </dl>
+
+            {activeWithdrawal.status === "pending" ? (
+              <div className="flex flex-col gap-3 border-t border-[var(--border)] pt-3">
+                <input
+                  value={payoutRef}
+                  onChange={(e) => setPayoutRef(e.target.value)}
+                  placeholder="Bank payout reference (required to approve)"
+                  className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-xs"
+                />
+                <textarea
+                  rows={2}
+                  value={reviewNote}
+                  onChange={(e) => setReviewNote(e.target.value)}
+                  placeholder="Note / rejection reason (refunds held funds to balance)"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => submitWithdrawalDecision("approve")}
+                    className="h-10 rounded-xl bg-[var(--ok-t)] text-xs font-bold text-white"
+                  >
+                    Approve &amp; Settle
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => submitWithdrawalDecision("reject")}
+                    className="h-10 rounded-xl bg-[var(--bad-t)] text-xs font-bold text-white"
+                  >
+                    Reject &amp; Refund
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[var(--light)] p-3 text-xs text-[var(--gray)]">
+                Reviewed by <b>{activeWithdrawal.reviewedBy || "Staff"}</b>
+                {activeWithdrawal.payoutRef ? ` · Ref: ${activeWithdrawal.payoutRef}` : ""}
+                {activeWithdrawal.note ? ` · Note: ${activeWithdrawal.note}` : ""}
+              </div>
+            )}
+          </div>
+        )}
+      </Drawer>
+    </div>
   );
 }

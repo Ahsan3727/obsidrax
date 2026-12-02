@@ -7,9 +7,12 @@ export async function GET() {
   const auth = await requireAdmin("dash");
   if (!auth.ok) return auth.res;
 
-  const [users, promos, giveaways, tickets, announcements, auditLogs, settings, storageMode] =
+  const [users, deposits, withdrawals, wallets, promos, giveaways, tickets, announcements, auditLogs, settings, storageMode] =
     await Promise.all([
       Store.listUsers(),
+      Store.listDeposits(),
+      Store.listWithdrawals(),
+      Store.listAllWallets(),
       Store.listPromos(),
       Store.listGiveaways(),
       Store.listTickets(),
@@ -18,6 +21,14 @@ export async function GET() {
       Store.getSettings(),
       Store.mode(),
     ]);
+
+  const approvedDeps = deposits.filter((d) => d.status === "approved");
+  const pendingDeps = deposits.filter((d) => d.status === "pending");
+  const approvedWds = withdrawals.filter((w) => w.status === "approved");
+  const pendingWds = withdrawals.filter((w) => w.status === "pending");
+
+  const totalDepositedPaisa = approvedDeps.reduce((acc, d) => acc + d.netPaisa, 0);
+  const totalWithdrawnPaisa = approvedWds.reduce((acc, w) => acc + w.amountPaisa, 0);
 
   return NextResponse.json({
     storageMode,
@@ -30,7 +41,14 @@ export async function GET() {
       openGiveaways: giveaways.filter((g) => !g.draft && !g.drawnAt).length,
       openTickets: tickets.filter((t) => t.status === "open").length,
       publishedAnnouncements: announcements.filter((a) => a.published).length,
+      pendingDeposits: pendingDeps.length,
+      pendingWithdrawals: pendingWds.length,
+      totalDepositedPaisa,
+      totalWithdrawnPaisa,
     },
+    wallets,
+    recentDeposits: deposits.slice(0, 6),
+    recentWithdrawals: withdrawals.slice(0, 6),
     recentAudit: auditLogs.slice(0, 8),
     settings,
   });

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #f6f7fb;
+  --bg: #f8f9fa;
   --card: #ffffff;
   --light: #f1f3f9;
   --border: #e1e5e9;
@@ -9,7 +9,9 @@
   --gray: #6c757d;
   --primary: #4361ee;
   --primary-2: #3a56d4;
+  --deep: #3f37c9;
   --info: #4cc9f0;
+  --warning: #f72585;
   --tint: rgba(67, 97, 238, 0.1);
   --on-primary: #ffffff;
   --ok-t: #0a7a5c;
@@ -32,7 +34,9 @@ html.dark {
   --gray: #9fb0c9;
   --primary: #4cc9f0;
   --primary-2: #3aa8d8;
+  --deep: #4361ee;
   --info: #4cc9f0;
+  --warning: #f72585;
   --tint: rgba(76, 201, 240, 0.15);
   --on-primary: #09131d;
   --ok-t: #3ddbb0;
@@ -53,8 +57,39 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes orbFloat {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(-10px, 12px) scale(1.06);
+  }
+}
+
+.animate-rise {
+  animation: rise 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.animate-orb {
+  animation: orbFloat 8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
   }

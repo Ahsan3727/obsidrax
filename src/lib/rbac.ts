@@ -73,7 +73,7 @@ export const PERMISSION_MATRIX: Array<{ label: string; perm: Permission }> = [
   { label: "Dashboard", perm: "dash" },
   { label: "Users (view)", perm: "users" },
   { label: "Users (edit status & notes)", perm: "users.edit" },
-  { label: "Transactions (gated Phase 5)", perm: "tx" },
+  { label: "Transactions (deposits & withdrawals)", perm: "tx" },
   { label: "Promo codes", perm: "promo" },
   { label: "Giveaways", perm: "give" },
   { label: "Announcements", perm: "announce" },

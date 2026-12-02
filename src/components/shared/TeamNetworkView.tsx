@@ -1,11 +1,30 @@
-import React from "react";
-import { Eye, EyeOff, Info, Users } from "lucide-react";
+"use client";
+
+import React, { useState } from "react";
+import { Check, Copy, Info, Users } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { NETWORK_LEVELS, type NetworkLevelConcept } from "@/lib/reference";
 
-export function TeamNetworkView({ levels = NETWORK_LEVELS }: { levels?: NetworkLevelConcept[] }) {
+export function TeamNetworkView({
+  levels = NETWORK_LEVELS,
+  referralCode,
+  referrals,
+}: {
+  levels?: NetworkLevelConcept[];
+  referralCode?: string;
+  referrals?: Array<{ id: string; name: string; username: string; status: string; joinedAt: string }>;
+}) {
+  const [copied, setCopied] = useState(false);
   const totalRate = levels.reduce((acc, l) => acc + l.sampleRatePct, 0);
   const maxRate = Math.max(...levels.map((l) => l.sampleRatePct), 1);
+
+  function copyLink() {
+    if (!referralCode || typeof window === "undefined") return;
+    const url = `${window.location.origin}/signup?ref=${encodeURIComponent(referralCode)}`;
+    navigator.clipboard.writeText(url).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -13,7 +32,7 @@ export function TeamNetworkView({ levels = NETWORK_LEVELS }: { levels?: NetworkL
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">Team Network</h1>
           <p className="text-sm text-[var(--gray)]">
-            Informational overview of the 5-level referral structure and sample display rates.
+            Direct invite tracking and informational 5-level referral hierarchy display.
           </p>
         </div>
         <Badge variant="info">
@@ -29,10 +48,59 @@ export function TeamNetworkView({ levels = NETWORK_LEVELS }: { levels?: NetworkL
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--info-t)]" />
         <div>
           <b>Informational reference only.</b> Sample percentages (11%, 4%, 3%, 2%, 1%) and the
-          tree hierarchy are display concepts only. No multi-level cash commissions are calculated or
-          disbursed.
+          tree hierarchy are display concepts only. No automated multi-level deposit commissions
+          are calculated or disbursed.
         </div>
       </div>
+
+      {referralCode && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+          <div>
+            <div className="text-xs font-extrabold uppercase text-[var(--gray)]">
+              Your Invite Code
+            </div>
+            <div className="mt-1 text-xl font-extrabold tracking-wider text-[var(--primary)]">
+              {referralCode}
+            </div>
+            <div className="text-xs text-[var(--gray)]">
+              Direct invited accounts: <b>{referrals?.length ?? 0}</b>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={copyLink}
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-xs font-bold text-[var(--on-primary)]"
+          >
+            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            {copied ? "Copied Invite Link" : "Copy Invite Link"}
+          </button>
+        </section>
+      )}
+
+      {referrals && (
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+          <h2 className="mb-3 text-base font-extrabold">Your Direct Invited Members</h2>
+          {referrals.length === 0 ? (
+            <p className="text-xs text-[var(--gray)]">No members registered with your invite code yet.</p>
+          ) : (
+            <div className="divide-y divide-[var(--border)] text-xs">
+              {referrals.map((r) => (
+                <div key={r.id} className="flex items-center justify-between py-2.5">
+                  <div>
+                    <b>{r.name}</b> <span className="text-[var(--gray)]">@{r.username}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant={r.status === "active" ? "ok" : "bad"}>{r.status}</Badge>
+                    <span className="text-[var(--gray)]">
+                      {new Date(r.joinedAt).toLocaleDateString("en-GB")}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
@@ -121,48 +189,6 @@ export function TeamNetworkView({ levels = NETWORK_LEVELS }: { levels?: NetworkL
           </div>
         </section>
       </div>
-
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-extrabold">Level breakdown reference</h2>
-            <p className="text-xs text-[var(--gray)]">Read-only specification for each tier</p>
-          </div>
-          <Badge variant="neu">
-            <Eye className="h-3 w-3" /> Read-only
-          </Badge>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--border)] text-xs uppercase text-[var(--gray)]">
-                <th className="py-2 pr-4">Level</th>
-                <th className="py-2 pr-4">Relationship</th>
-                <th className="py-2 pr-4">Sample rate</th>
-                <th className="py-2 pr-4">Share of {totalRate}% total</th>
-                <th className="py-2">Payout status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {levels.map((l) => (
-                <tr key={l.level} className="border-b border-[var(--border)] last:border-b-0">
-                  <td className="py-2.5 pr-4 font-extrabold">{l.level}</td>
-                  <td className="py-2.5 pr-4">{l.relationship}</td>
-                  <td className="py-2.5 pr-4 font-bold tabular-nums">{l.sampleRatePct}%</td>
-                  <td className="py-2.5 pr-4 tabular-nums">
-                    {((l.sampleRatePct / totalRate) * 100).toFixed(1)}%
-                  </td>
-                  <td className="py-2.5">
-                    <Badge variant="neu">
-                      <EyeOff className="h-3 w-3" /> Display only
-                    </Badge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
     </div>
   );
 }

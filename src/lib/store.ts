@@ -1,6 +1,7 @@
 import crypto from "crypto";
+import mongoose from "mongoose";
 import { connectMongo } from "./db";
-import { getAuthSecret, getEnvStatus, getRawEnv } from "./env";
+import { getEnvStatus, getRawEnv } from "./env";
 import { hashPassword, verifyPassword } from "./security";
 import { buildOtpAuthUri, generateTotpSecret, verifyTotpCode } from "./totp";
 import { AdminRole, isAdminRole, UserRole } from "./rbac";
@@ -86,10 +87,76 @@ export interface AuditLogDTO {
   createdAt: string;
   actorName: string;
   actorRole: string;
-  type: "user" | "promo" | "give" | "support" | "announce" | "settings" | "auth";
+  type: "user" | "tx" | "promo" | "give" | "support" | "announce" | "settings" | "auth";
   action: string;
   target: string;
   detail: string;
+}
+
+export interface WalletDTO {
+  userId: string;
+  balancePaisa: number;
+  heldPaisa: number;
+  totalDepositedPaisa: number;
+  totalWithdrawnPaisa: number;
+  updatedAt: string;
+}
+
+export interface DepositDTO {
+  id: string;
+  userId: string;
+  userName: string;
+  userHandle: string;
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  txRef: string;
+  amountPaisa: number;
+  feePaisa: number;
+  netPaisa: number;
+  receiptPublicId: string;
+  receiptFormat: string;
+  status: "pending" | "approved" | "rejected";
+  note: string;
+  reviewedBy: string;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export interface WithdrawalDTO {
+  id: string;
+  userId: string;
+  userName: string;
+  userHandle: string;
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  amountPaisa: number;
+  feePaisa: number;
+  status: "pending" | "approved" | "rejected";
+  payoutRef: string;
+  note: string;
+  reviewedBy: string;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export interface LedgerEntryDTO {
+  id: string;
+  userId: string;
+  kind:
+    | "deposit"
+    | "withdrawal"
+    | "withdrawal_hold"
+    | "withdrawal_release"
+    | "promo"
+    | "giveaway"
+    | "adjustment";
+  amountPaisa: number;
+  balanceAfterPaisa: number;
+  referenceId: string;
+  description: string;
+  createdAt: string;
 }
 
 export interface PlatformSettingsDTO {
@@ -113,13 +180,16 @@ interface InternalUser extends UserDTO {
 
 interface SandboxState {
   users: InternalUser[];
+  wallets: Map<string, WalletDTO>;
+  deposits: Array<Omit<DepositDTO, "userName" | "userHandle">>;
+  withdrawals: Array<Omit<WithdrawalDTO, "userName" | "userHandle">>;
+  ledger: Array<LedgerEntryDTO & { idempotencyKey: string }>;
   promos: Array<Omit<PromoDTO, "used"> & { baseUsed: number }>;
   redemptions: Array<{ id: string; promoId: string; userId: string; amount: number; createdAt: string }>;
   giveaways: Array<Omit<GiveawayDTO, "entriesCount" | "winnerNames">>;
   tickets: Array<Omit<SupportTicketDTO, "userName" | "userHandle">>;
   announcements: AnnouncementDTO[];
   auditLogs: AuditLogDTO[];
-  otpChallenges: Map<string, { codeHash: string; attempts: number; expiresAt: number }>;
   settings: PlatformSettingsDTO;
   seq: Record<string, number>;
 }
@@ -356,8 +426,8 @@ async function createInitialSandbox(): Promise<SandboxState> {
   const announcements: AnnouncementDTO[] = [
     {
       id: "N-1",
-      title: "OBSIDRAX Informational & Neutral Preview Mode",
-      body: "Parrot Lab and Team Network are informational concept pages only. Wallet deposits, withdrawals, and automated payouts remain gated pending Phase 5 clearance.",
+      title: "OBSIDRAX Platform Ready — Wallet, Receipt Review & Support",
+      body: "Submit verified bank transfer receipts for wallet deposits, request tracked withdrawals with atomic balance protection, and explore Parrot Lab & Team Network reference tiers.",
       type: "info",
       audience: "all",
       pinned: true,
@@ -367,7 +437,7 @@ async function createInitialSandbox(): Promise<SandboxState> {
     {
       id: "N-2",
       title: "Free Community Giveaway Open",
-      body: "Verified members can register for the Community Tech Giveaway at zero cost—no purchase or deposit is ever required.",
+      body: "Active members can register for the Community Tech Giveaway at zero cost—no purchase or deposit is ever required.",
       type: "promo",
       audience: "all",
       pinned: false,
@@ -385,7 +455,7 @@ async function createInitialSandbox(): Promise<SandboxState> {
       type: "announce",
       action: "Published announcement",
       target: "N-1",
-      detail: "OBSIDRAX Informational & Neutral Preview Mode",
+      detail: "OBSIDRAX Platform Ready",
     },
     {
       id: "L-2",
@@ -399,15 +469,68 @@ async function createInitialSandbox(): Promise<SandboxState> {
     },
   ];
 
+  const wallets = new Map<string, WalletDTO>();
+  const sampleBanks = ["HBL", "UBL", "MCB", "Allied Bank", "Bank Alfalah", "Standard Chartered", "Faysal Bank"];
+  const deposits: SandboxState["deposits"] = [];
+  const withdrawals: SandboxState["withdrawals"] = [];
+  const ledger: SandboxState["ledger"] = [];
+
+  for (const uid of activeMemberIds.slice(0, 6)) {
+    const depAmtPaisa = ri(5, 45) * 1000 * 100;
+    const feePaisa = Math.round(depAmtPaisa * 0.01);
+    const netPaisa = depAmtPaisa - feePaisa;
+    const depId = `D-${deposits.length + 1001}`;
+    deposits.push({
+      id: depId,
+      userId: uid,
+      bankName: pick(sampleBanks),
+      accountName: "Sandbox Member",
+      accountNumber: `0300${ri(1000000, 9999999)}`,
+      txRef: `TX-${ri(100000, 999999)}`,
+      amountPaisa: depAmtPaisa,
+      feePaisa,
+      netPaisa,
+      receiptPublicId: "",
+      receiptFormat: "png",
+      status: "approved",
+      note: "Sandbox seed",
+      reviewedBy: "Bilal Finance",
+      reviewedAt: new Date(now - ri(1, 10) * DAY_MS).toISOString(),
+      createdAt: new Date(now - ri(2, 12) * DAY_MS).toISOString(),
+    });
+    wallets.set(uid, {
+      userId: uid,
+      balancePaisa: netPaisa,
+      heldPaisa: 0,
+      totalDepositedPaisa: netPaisa,
+      totalWithdrawnPaisa: 0,
+      updatedAt: new Date(now).toISOString(),
+    });
+    ledger.push({
+      id: `LED-${ledger.length + 1}`,
+      userId: uid,
+      kind: "deposit",
+      amountPaisa: netPaisa,
+      balanceAfterPaisa: netPaisa,
+      referenceId: depId,
+      idempotencyKey: `dep:${depId}`,
+      description: `Approved deposit ${depId}`,
+      createdAt: new Date(now - ri(1, 10) * DAY_MS).toISOString(),
+    });
+  }
+
   return {
     users,
+    wallets,
+    deposits,
+    withdrawals,
+    ledger,
     promos,
     redemptions: [],
     giveaways,
     tickets,
     announcements,
     auditLogs,
-    otpChallenges: new Map(),
     settings: {
       siteName: "OBSIDRAX",
       supportEmail: "support@obsidrax.example",
@@ -421,7 +544,7 @@ async function createInitialSandbox(): Promise<SandboxState> {
       sessionTimeoutMin: 30,
       requireAdmin2fa: false,
     },
-    seq: { u: 1025, a: 3, p: 3, g: 2, t: 3004, n: 2, l: 2, r: 0 },
+    seq: { u: 1025, a: 3, p: 3, g: 2, t: 3004, n: 2, l: 2, r: 0, d: 1010, w: 2000, led: 20 },
   };
 }
 
@@ -486,8 +609,8 @@ async function ensureMongoBootstrap() {
     if (annCount === 0) {
       await Models.Announcement().create({
         _id: "N-1",
-        title: "OBSIDRAX Informational & Neutral Preview Mode",
-        body: "Parrot Lab and Team Network are informational concept pages only. Wallet deposits, withdrawals, and automated payouts remain gated pending Phase 5 clearance.",
+        title: "OBSIDRAX Platform Ready — Wallet, Receipt Review & Support",
+        body: "Submit verified bank transfer receipts for wallet deposits, request tracked withdrawals with atomic balance protection, and explore Parrot Lab & Team Network reference tiers.",
         type: "info",
         audience: "all",
         pinned: true,
@@ -593,6 +716,7 @@ export const Store = {
         referredByCode: input.referralCode?.trim() || undefined,
         note: "",
       });
+      await Models.Wallet().create({ _id: created._id });
       await this.addAudit(input.name.trim(), "member", "user", "Member registered", created._id, `@${username}`);
       return {
         ok: true,
@@ -931,8 +1055,50 @@ export const Store = {
     return {
       ok: true,
       promo,
-      message: `${promo.code} is valid (${promo.type === "fixed" ? `PKR ${promo.value} preview credit` : `${promo.value}% preview up to PKR ${promo.cap}`}). No real cash is disbursed.`,
+      message:
+        promo.type === "fixed"
+          ? `${promo.code} is eligible for a PKR ${promo.value} wallet credit.`
+          : `${promo.code} is valid (${promo.value}% boost preview up to PKR ${promo.cap}).`,
     };
+  },
+
+  async isUsernameAvailable(usernameInput: string): Promise<boolean> {
+    const clean = usernameInput.trim().toLowerCase();
+    if (!clean) return false;
+    if ((await this.mode()) === "mongodb") {
+      const exists = await Models.User().exists({ username: clean });
+      return !exists;
+    }
+    const sb = await getSandbox();
+    return !sb.users.some((u) => u.username.toLowerCase() === clean);
+  },
+
+  async listDirectReferrals(referralCode: string): Promise<Array<{ id: string; name: string; username: string; status: string; joinedAt: string }>> {
+    if (!referralCode) return [];
+    if ((await this.mode()) === "mongodb") {
+      const docs = await Models.User()
+        .find({ referredByCode: referralCode })
+        .sort({ joinedAt: -1 })
+        .limit(100)
+        .lean();
+      return docs.map((u) => ({
+        id: u._id,
+        name: u.name,
+        username: u.username,
+        status: u.status,
+        joinedAt: u.joinedAt.toISOString(),
+      }));
+    }
+    const sb = await getSandbox();
+    return sb.users
+      .filter((u) => u.referredByCode === referralCode)
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        username: u.username,
+        status: u.status,
+        joinedAt: u.joinedAt,
+      }));
   },
 
   async listGiveaways(): Promise<GiveawayDTO[]> {
@@ -1457,7 +1623,10 @@ export const Store = {
     if ((await this.mode()) === "mongodb") {
       const u = await Models.User().findByIdAndDelete(id).lean();
       if (!u) return false;
-      await Models.Giveaway().updateMany({}, { $pull: { entries: { userId: id }, winnerIds: id } });
+      await Promise.all([
+        Models.Wallet().deleteOne({ _id: id }),
+        Models.Giveaway().updateMany({}, { $pull: { entries: { userId: id }, winnerIds: id } }),
+      ]);
       await this.addAudit(actor.name, actor.role, "user", "Deleted account", id, u.name);
       return true;
     }
@@ -1465,6 +1634,7 @@ export const Store = {
     const u = sb.users.find((x) => x.id === id);
     if (!u) return false;
     sb.users = sb.users.filter((x) => x.id !== id);
+    sb.wallets.delete(id);
     sb.giveaways.forEach((g) => {
       g.entryUserIds = g.entryUserIds.filter((uid) => uid !== id);
       g.winnerIds = g.winnerIds.filter((uid) => uid !== id);
@@ -1615,62 +1785,884 @@ export const Store = {
     return { ok: true };
   },
 
-  async requestOtp(userId: string): Promise<{ expiresAt: string; devCode?: string }> {
-    const code = String(crypto.randomInt(100000, 999999));
-    const codeHash = crypto.createHmac("sha256", getAuthSecret()).update(`${userId}:${code}`).digest("hex");
-    const expiresAtDate = new Date(Date.now() + 10 * 60_000);
-    const isProd = getEnvStatus().nodeEnv === "production";
-
+  async getWallet(userId: string): Promise<WalletDTO> {
     if ((await this.mode()) === "mongodb") {
-      await Models.OtpChallenge().deleteMany({ userId });
-      await Models.OtpChallenge().create({
-        _id: `OTP-${Date.now()}-${crypto.randomInt(10, 99)}`,
+      const doc = await Models.Wallet().findByIdAndUpdate(
         userId,
-        codeHash,
-        attempts: 0,
-        expiresAt: expiresAtDate,
-      });
-    } else {
-      const sb = await getSandbox();
-      sb.otpChallenges.set(userId, { codeHash, attempts: 0, expiresAt: expiresAtDate.getTime() });
+        {
+          $setOnInsert: {
+            _id: userId,
+            balancePaisa: 0,
+            heldPaisa: 0,
+            totalDepositedPaisa: 0,
+            totalWithdrawnPaisa: 0,
+            updatedAt: new Date(),
+          },
+        },
+        { upsert: true, new: true }
+      ).lean();
+      return {
+        userId: doc!._id,
+        balancePaisa: doc!.balancePaisa,
+        heldPaisa: doc!.heldPaisa,
+        totalDepositedPaisa: doc!.totalDepositedPaisa,
+        totalWithdrawnPaisa: doc!.totalWithdrawnPaisa,
+        updatedAt: doc!.updatedAt.toISOString(),
+      };
     }
-
-    return { expiresAt: expiresAtDate.toISOString(), ...(isProd ? {} : { devCode: code }) };
+    const sb = await getSandbox();
+    let w = sb.wallets.get(userId);
+    if (!w) {
+      w = {
+        userId,
+        balancePaisa: 0,
+        heldPaisa: 0,
+        totalDepositedPaisa: 0,
+        totalWithdrawnPaisa: 0,
+        updatedAt: new Date().toISOString(),
+      };
+      sb.wallets.set(userId, w);
+    }
+    return { ...w };
   },
 
-  async verifyOtp(userId: string, code: string): Promise<{ ok: boolean; error?: string }> {
-    const clean = code.trim();
-    if (!/^\d{6}$/.test(clean)) return { ok: false, error: "Enter a 6-digit code." };
-    const candidateHash = crypto.createHmac("sha256", getAuthSecret()).update(`${userId}:${clean}`).digest("hex");
+  async listAllWallets(): Promise<Record<string, WalletDTO>> {
+    if ((await this.mode()) === "mongodb") {
+      const docs = await Models.Wallet().find().lean();
+      const map: Record<string, WalletDTO> = {};
+      for (const w of docs) {
+        map[w._id] = {
+          userId: w._id,
+          balancePaisa: w.balancePaisa,
+          heldPaisa: w.heldPaisa,
+          totalDepositedPaisa: w.totalDepositedPaisa,
+          totalWithdrawnPaisa: w.totalWithdrawnPaisa,
+          updatedAt: w.updatedAt.toISOString(),
+        };
+      }
+      return map;
+    }
+    const sb = await getSandbox();
+    const map: Record<string, WalletDTO> = {};
+    for (const [k, v] of sb.wallets.entries()) map[k] = { ...v };
+    return map;
+  },
+
+  async listDeposits(userId?: string): Promise<DepositDTO[]> {
+    const users = await this.listUsers();
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    if ((await this.mode()) === "mongodb") {
+      const q = userId ? { userId } : {};
+      const docs = await Models.DepositRequest().find(q).sort({ createdAt: -1 }).limit(300).lean();
+      return docs.map((d) => {
+        const u = userMap.get(d.userId);
+        return {
+          id: d._id,
+          userId: d.userId,
+          userName: u?.name ?? "Member",
+          userHandle: u ? `@${u.username}` : d.userId,
+          bankName: d.bankName,
+          accountName: d.accountName,
+          accountNumber: d.accountNumber,
+          txRef: d.txRef,
+          amountPaisa: d.amountPaisa,
+          feePaisa: d.feePaisa,
+          netPaisa: d.netPaisa,
+          receiptPublicId: d.receiptPublicId,
+          receiptFormat: d.receiptFormat,
+          status: d.status,
+          note: d.note,
+          reviewedBy: d.reviewedBy,
+          reviewedAt: d.reviewedAt ? d.reviewedAt.toISOString() : null,
+          createdAt: d.createdAt.toISOString(),
+        };
+      });
+    }
+    const sb = await getSandbox();
+    const items = userId ? sb.deposits.filter((d) => d.userId === userId) : sb.deposits;
+    return items.map((d) => {
+      const u = userMap.get(d.userId);
+      return {
+        ...d,
+        userName: u?.name ?? "Member",
+        userHandle: u ? `@${u.username}` : d.userId,
+      };
+    });
+  },
+
+  async getDepositById(id: string): Promise<DepositDTO | null> {
+    const list = await this.listDeposits();
+    return list.find((d) => d.id === id) ?? null;
+  },
+
+  async createDepositRequest(input: {
+    userId: string;
+    bankName: string;
+    accountName: string;
+    accountNumber: string;
+    txRef: string;
+    amountPkr: number;
+    receiptPublicId: string;
+    receiptFormat: string;
+  }): Promise<{ ok: true; deposit: DepositDTO } | { ok: false; error: string }> {
+    const settings = await this.getSettings();
+    const amtPkr = Math.round(input.amountPkr * 100) / 100;
+    if (amtPkr < settings.minDepositPkr || amtPkr > settings.maxDepositPkr) {
+      return {
+        ok: false,
+        error: `Deposit must be between PKR ${settings.minDepositPkr} and PKR ${settings.maxDepositPkr}.`,
+      };
+    }
+
+    const amountPaisa = Math.round(amtPkr * 100);
+    const feePaisa = Math.round((amountPaisa * settings.depositFeePct) / 100);
+    const netPaisa = Math.max(0, amountPaisa - feePaisa);
+    const cleanTxRef = input.txRef.trim().toUpperCase();
 
     if ((await this.mode()) === "mongodb") {
-      const ch = await Models.OtpChallenge().findOne({ userId });
-      if (!ch || ch.expiresAt.getTime() < Date.now()) {
-        return { ok: false, error: "Verification code expired. Request a new code." };
-      }
-      if (ch.attempts >= 5) return { ok: false, error: "Too many incorrect attempts. Request a new code." };
-      if (!crypto.timingSafeEqual(Buffer.from(ch.codeHash), Buffer.from(candidateHash))) {
-        ch.attempts += 1;
-        await ch.save();
-        return { ok: false, error: "Incorrect verification code." };
-      }
-      await Models.OtpChallenge().deleteMany({ userId });
-      await Models.User().updateOne({ _id: userId }, { $set: { status: "active" } });
-      return { ok: true };
+      const dup = await Models.DepositRequest().exists({ txRef: cleanTxRef });
+      if (dup) return { ok: false, error: "A deposit request with that transaction ID already exists." };
+      const id = `D-${Date.now()}-${crypto.randomInt(10, 99)}`;
+      const doc = await Models.DepositRequest().create({
+        _id: id,
+        userId: input.userId,
+        bankName: input.bankName.trim(),
+        accountName: input.accountName.trim(),
+        accountNumber: input.accountNumber.trim(),
+        txRef: cleanTxRef,
+        amountPaisa,
+        feePaisa,
+        netPaisa,
+        receiptPublicId: input.receiptPublicId.trim(),
+        receiptFormat: input.receiptFormat.trim().toLowerCase() || "png",
+        status: "pending",
+        note: "",
+        reviewedBy: "",
+        reviewedAt: null,
+      });
+      await this.addAudit(input.accountName.trim(), "member", "tx", "Submitted deposit request", doc._id, cleanTxRef);
+      const created = await this.getDepositById(doc._id);
+      return { ok: true, deposit: created! };
     }
 
     const sb = await getSandbox();
-    const ch = sb.otpChallenges.get(userId);
-    if (!ch || ch.expiresAt < Date.now()) return { ok: false, error: "Verification code expired. Request a new code." };
-    if (ch.attempts >= 5) return { ok: false, error: "Too many incorrect attempts. Request a new code." };
-    if (!crypto.timingSafeEqual(Buffer.from(ch.codeHash), Buffer.from(candidateHash))) {
-      ch.attempts += 1;
-      return { ok: false, error: "Incorrect verification code." };
+    if (sb.deposits.some((d) => d.txRef === cleanTxRef)) {
+      return { ok: false, error: "A deposit request with that transaction ID already exists." };
     }
-    sb.otpChallenges.delete(userId);
+    const id = nextSeq(sb, "d", "D-");
+    sb.deposits.unshift({
+      id,
+      userId: input.userId,
+      bankName: input.bankName.trim(),
+      accountName: input.accountName.trim(),
+      accountNumber: input.accountNumber.trim(),
+      txRef: cleanTxRef,
+      amountPaisa,
+      feePaisa,
+      netPaisa,
+      receiptPublicId: input.receiptPublicId.trim(),
+      receiptFormat: input.receiptFormat.trim().toLowerCase() || "png",
+      status: "pending",
+      note: "",
+      reviewedBy: "",
+      reviewedAt: null,
+      createdAt: new Date().toISOString(),
+    });
+    await this.addAudit(input.accountName.trim(), "member", "tx", "Submitted deposit request", id, cleanTxRef);
+    return { ok: true, deposit: (await this.getDepositById(id))! };
+  },
+
+  async reviewDeposit(
+    id: string,
+    decision: "approve" | "reject",
+    note: string,
+    actor: { name: string; role: string }
+  ): Promise<{ ok: true; deposit: DepositDTO } | { ok: false; error: string }> {
+    const cleanNote = note.trim();
+    if (decision === "reject" && cleanNote.length < 3) {
+      return { ok: false, error: "Provide a rejection reason (min 3 characters)." };
+    }
+
+    if ((await this.mode()) === "mongodb") {
+      const session = await mongoose.startSession();
+      try {
+        let depositId = "";
+        let error = "Deposit review failed.";
+        await session.withTransaction(async () => {
+          const dep = await Models.DepositRequest().findOneAndUpdate(
+            { _id: id, status: "pending" },
+            {
+              $set: {
+                status: decision === "approve" ? "approved" : "rejected",
+                note: cleanNote,
+                reviewedBy: actor.name,
+                reviewedAt: new Date(),
+              },
+            },
+            { new: true, session }
+          );
+          if (!dep) {
+            error = "Deposit not found or already reviewed.";
+            return;
+          }
+
+          if (decision === "approve") {
+            const wallet = await Models.Wallet().findByIdAndUpdate(
+              dep.userId,
+              {
+                $inc: { balancePaisa: dep.netPaisa, totalDepositedPaisa: dep.netPaisa },
+                $set: { updatedAt: new Date() },
+                $setOnInsert: { heldPaisa: 0, totalWithdrawnPaisa: 0 },
+              },
+              { upsert: true, new: true, session }
+            );
+            await Models.LedgerEntry().create(
+              [
+                {
+                  _id: `LED-${Date.now()}-${crypto.randomInt(100, 999)}`,
+                  userId: dep.userId,
+                  kind: "deposit",
+                  amountPaisa: dep.netPaisa,
+                  balanceAfterPaisa: wallet!.balancePaisa,
+                  referenceId: dep._id,
+                  idempotencyKey: `dep:${dep._id}`,
+                  description: `Approved deposit ${dep.txRef} (${dep.bankName})`,
+                },
+              ],
+              { session }
+            );
+          }
+
+          await Models.AuditLog().create(
+            [
+              {
+                _id: `L-${Date.now()}-${crypto.randomInt(10, 99)}`,
+                actorName: actor.name,
+                actorRole: actor.role,
+                type: "tx",
+                action: decision === "approve" ? "Approved deposit" : "Rejected deposit",
+                target: dep._id,
+                detail: `${dep.txRef} · PKR ${(dep.netPaisa / 100).toFixed(0)}`,
+              },
+            ],
+            { session }
+          );
+
+          depositId = dep._id;
+        });
+
+        if (!depositId) return { ok: false, error };
+        return { ok: true, deposit: (await this.getDepositById(depositId))! };
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    const sb = await getSandbox();
+    const dep = sb.deposits.find((d) => d.id === id);
+    if (!dep || dep.status !== "pending") return { ok: false, error: "Deposit not found or already reviewed." };
+    dep.status = decision === "approve" ? "approved" : "rejected";
+    dep.note = cleanNote;
+    dep.reviewedBy = actor.name;
+    dep.reviewedAt = new Date().toISOString();
+    if (decision === "approve") {
+      const w = await this.getWallet(dep.userId);
+      w.balancePaisa += dep.netPaisa;
+      w.totalDepositedPaisa += dep.netPaisa;
+      w.updatedAt = new Date().toISOString();
+      sb.wallets.set(dep.userId, w);
+      sb.ledger.unshift({
+        id: nextSeq(sb, "led", "LED-"),
+        userId: dep.userId,
+        kind: "deposit",
+        amountPaisa: dep.netPaisa,
+        balanceAfterPaisa: w.balancePaisa,
+        referenceId: dep.id,
+        idempotencyKey: `dep:${dep.id}`,
+        description: `Approved deposit ${dep.txRef} (${dep.bankName})`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    await this.addAudit(actor.name, actor.role, "tx", decision === "approve" ? "Approved deposit" : "Rejected deposit", dep.id, dep.txRef);
+    return { ok: true, deposit: (await this.getDepositById(dep.id))! };
+  },
+
+  async listWithdrawals(userId?: string): Promise<WithdrawalDTO[]> {
+    const users = await this.listUsers();
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    if ((await this.mode()) === "mongodb") {
+      const q = userId ? { userId } : {};
+      const docs = await Models.WithdrawalRequest().find(q).sort({ createdAt: -1 }).limit(300).lean();
+      return docs.map((w) => {
+        const u = userMap.get(w.userId);
+        return {
+          id: w._id,
+          userId: w.userId,
+          userName: u?.name ?? "Member",
+          userHandle: u ? `@${u.username}` : w.userId,
+          bankName: w.bankName,
+          accountName: w.accountName,
+          accountNumber: w.accountNumber,
+          amountPaisa: w.amountPaisa,
+          feePaisa: w.feePaisa,
+          status: w.status,
+          payoutRef: w.payoutRef,
+          note: w.note,
+          reviewedBy: w.reviewedBy,
+          reviewedAt: w.reviewedAt ? w.reviewedAt.toISOString() : null,
+          createdAt: w.createdAt.toISOString(),
+        };
+      });
+    }
+    const sb = await getSandbox();
+    const items = userId ? sb.withdrawals.filter((w) => w.userId === userId) : sb.withdrawals;
+    return items.map((w) => {
+      const u = userMap.get(w.userId);
+      return {
+        ...w,
+        userName: u?.name ?? "Member",
+        userHandle: u ? `@${u.username}` : w.userId,
+      };
+    });
+  },
+
+  async createWithdrawalRequest(input: {
+    userId: string;
+    bankName: string;
+    accountName: string;
+    accountNumber: string;
+    amountPkr: number;
+  }): Promise<{ ok: true; withdrawal: WithdrawalDTO } | { ok: false; error: string }> {
+    const settings = await this.getSettings();
+    const amtPkr = Math.round(input.amountPkr * 100) / 100;
+    if (amtPkr < settings.minWithdrawPkr) {
+      return { ok: false, error: `Minimum withdrawal is PKR ${settings.minWithdrawPkr}.` };
+    }
+    const amountPaisa = Math.round(amtPkr * 100);
+
+    if ((await this.mode()) === "mongodb") {
+      await this.getWallet(input.userId);
+      const session = await mongoose.startSession();
+      try {
+        let createdWdId = "";
+        let error = "Withdrawal failed.";
+        await session.withTransaction(async () => {
+          const wallet = await Models.Wallet().findOneAndUpdate(
+            { _id: input.userId, balancePaisa: { $gte: amountPaisa } },
+            { $inc: { balancePaisa: -amountPaisa, heldPaisa: amountPaisa }, $set: { updatedAt: new Date() } },
+            { new: true, session }
+          );
+          if (!wallet) {
+            error = "Insufficient available balance.";
+            return;
+          }
+          const wdId = `W-${Date.now()}-${crypto.randomInt(10, 99)}`;
+          await Models.WithdrawalRequest().create(
+            [
+              {
+                _id: wdId,
+                userId: input.userId,
+                bankName: input.bankName.trim(),
+                accountName: input.accountName.trim(),
+                accountNumber: input.accountNumber.trim(),
+                amountPaisa,
+                feePaisa: 0,
+                status: "pending",
+                payoutRef: "",
+                note: "",
+                reviewedBy: "",
+                reviewedAt: null,
+              },
+            ],
+            { session }
+          );
+          await Models.LedgerEntry().create(
+            [
+              {
+                _id: `LED-${Date.now()}-${crypto.randomInt(100, 999)}`,
+                userId: input.userId,
+                kind: "withdrawal_hold",
+                amountPaisa: -amountPaisa,
+                balanceAfterPaisa: wallet.balancePaisa,
+                referenceId: wdId,
+                idempotencyKey: `wd-hold:${wdId}`,
+                description: `Reserved for withdrawal ${wdId} (${input.bankName.trim()})`,
+              },
+            ],
+            { session }
+          );
+          await Models.AuditLog().create(
+            [
+              {
+                _id: `L-${Date.now()}-${crypto.randomInt(10, 99)}`,
+                actorName: input.accountName.trim(),
+                actorRole: "member",
+                type: "tx",
+                action: "Requested withdrawal",
+                target: wdId,
+                detail: `${input.bankName.trim()} · PKR ${(amountPaisa / 100).toFixed(0)}`,
+              },
+            ],
+            { session }
+          );
+          createdWdId = wdId;
+        });
+
+        if (!createdWdId) return { ok: false, error };
+        const list = await this.listWithdrawals(input.userId);
+        return { ok: true, withdrawal: list.find((w) => w.id === createdWdId)! };
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    const sb = await getSandbox();
+    const w = await this.getWallet(input.userId);
+    if (w.balancePaisa < amountPaisa) {
+      return { ok: false, error: "Insufficient available balance." };
+    }
+    w.balancePaisa -= amountPaisa;
+    w.heldPaisa += amountPaisa;
+    w.updatedAt = new Date().toISOString();
+    sb.wallets.set(input.userId, w);
+    const wdId = nextSeq(sb, "w", "W-");
+    sb.withdrawals.unshift({
+      id: wdId,
+      userId: input.userId,
+      bankName: input.bankName.trim(),
+      accountName: input.accountName.trim(),
+      accountNumber: input.accountNumber.trim(),
+      amountPaisa,
+      feePaisa: 0,
+      status: "pending",
+      payoutRef: "",
+      note: "",
+      reviewedBy: "",
+      reviewedAt: null,
+      createdAt: new Date().toISOString(),
+    });
+    sb.ledger.unshift({
+      id: nextSeq(sb, "led", "LED-"),
+      userId: input.userId,
+      kind: "withdrawal_hold",
+      amountPaisa: -amountPaisa,
+      balanceAfterPaisa: w.balancePaisa,
+      referenceId: wdId,
+      idempotencyKey: `wd-hold:${wdId}`,
+      description: `Reserved for withdrawal ${wdId} (${input.bankName.trim()})`,
+      createdAt: new Date().toISOString(),
+    });
+    await this.addAudit(input.accountName.trim(), "member", "tx", "Requested withdrawal", wdId, input.bankName.trim());
+    const list = await this.listWithdrawals(input.userId);
+    return { ok: true, withdrawal: list.find((x) => x.id === wdId)! };
+  },
+
+  async reviewWithdrawal(
+    id: string,
+    decision: "approve" | "reject",
+    payoutRef: string,
+    note: string,
+    actor: { name: string; role: string }
+  ): Promise<{ ok: true; withdrawal: WithdrawalDTO } | { ok: false; error: string }> {
+    const cleanRef = payoutRef.trim();
+    const cleanNote = note.trim();
+    if (decision === "approve" && cleanRef.length < 3) {
+      return { ok: false, error: "Bank payout reference is required to approve a withdrawal." };
+    }
+    if (decision === "reject" && cleanNote.length < 3) {
+      return { ok: false, error: "Rejection reason is required." };
+    }
+
+    if ((await this.mode()) === "mongodb") {
+      const session = await mongoose.startSession();
+      try {
+        let reviewedWdId = "";
+        let error = "Withdrawal review failed.";
+        await session.withTransaction(async () => {
+          const wd = await Models.WithdrawalRequest().findOneAndUpdate(
+            { _id: id, status: "pending" },
+            {
+              $set: {
+                status: decision === "approve" ? "approved" : "rejected",
+                payoutRef: decision === "approve" ? cleanRef : "",
+                note: cleanNote,
+                reviewedBy: actor.name,
+                reviewedAt: new Date(),
+              },
+            },
+            { new: true, session }
+          );
+          if (!wd) {
+            error = "Withdrawal not found or already reviewed.";
+            return;
+          }
+
+          if (decision === "approve") {
+            const wallet = await Models.Wallet().findOneAndUpdate(
+              { _id: wd.userId, heldPaisa: { $gte: wd.amountPaisa } },
+              {
+                $inc: { heldPaisa: -wd.amountPaisa, totalWithdrawnPaisa: wd.amountPaisa },
+                $set: { updatedAt: new Date() },
+              },
+              { new: true, session }
+            );
+            if (!wallet) throw new Error("Held balance invariant mismatch.");
+            await Models.LedgerEntry().create(
+              [
+                {
+                  _id: `LED-${Date.now()}-${crypto.randomInt(100, 999)}`,
+                  userId: wd.userId,
+                  kind: "withdrawal",
+                  amountPaisa: -wd.amountPaisa,
+                  balanceAfterPaisa: wallet.balancePaisa,
+                  referenceId: wd._id,
+                  idempotencyKey: `wd-settle:${wd._id}`,
+                  description: `Settled withdrawal ${wd._id} (Ref: ${cleanRef})`,
+                },
+              ],
+              { session }
+            );
+          } else {
+            const wallet = await Models.Wallet().findOneAndUpdate(
+              { _id: wd.userId, heldPaisa: { $gte: wd.amountPaisa } },
+              {
+                $inc: { heldPaisa: -wd.amountPaisa, balancePaisa: wd.amountPaisa },
+                $set: { updatedAt: new Date() },
+              },
+              { new: true, session }
+            );
+            if (!wallet) throw new Error("Held balance invariant mismatch.");
+            await Models.LedgerEntry().create(
+              [
+                {
+                  _id: `LED-${Date.now()}-${crypto.randomInt(100, 999)}`,
+                  userId: wd.userId,
+                  kind: "withdrawal_release",
+                  amountPaisa: wd.amountPaisa,
+                  balanceAfterPaisa: wallet.balancePaisa,
+                  referenceId: wd._id,
+                  idempotencyKey: `wd-release:${wd._id}`,
+                  description: `Refunded rejected withdrawal ${wd._id}: ${cleanNote}`,
+                },
+              ],
+              { session }
+            );
+          }
+
+          await Models.AuditLog().create(
+            [
+              {
+                _id: `L-${Date.now()}-${crypto.randomInt(10, 99)}`,
+                actorName: actor.name,
+                actorRole: actor.role,
+                type: "tx",
+                action: decision === "approve" ? "Approved withdrawal" : "Rejected withdrawal",
+                target: wd._id,
+                detail: decision === "approve" ? `Ref ${cleanRef}` : cleanNote,
+              },
+            ],
+            { session }
+          );
+
+          reviewedWdId = wd._id;
+        });
+
+        if (!reviewedWdId) return { ok: false, error };
+        const list = await this.listWithdrawals();
+        return { ok: true, withdrawal: list.find((w) => w.id === reviewedWdId)! };
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    const sb = await getSandbox();
+    const wd = sb.withdrawals.find((x) => x.id === id);
+    if (!wd || wd.status !== "pending") return { ok: false, error: "Withdrawal not found or already reviewed." };
+    const w = await this.getWallet(wd.userId);
+    if (w.heldPaisa < wd.amountPaisa) return { ok: false, error: "Held balance invariant mismatch." };
+    wd.status = decision === "approve" ? "approved" : "rejected";
+    wd.payoutRef = decision === "approve" ? cleanRef : "";
+    wd.note = cleanNote;
+    wd.reviewedBy = actor.name;
+    wd.reviewedAt = new Date().toISOString();
+    w.heldPaisa -= wd.amountPaisa;
+    if (decision === "approve") {
+      w.totalWithdrawnPaisa += wd.amountPaisa;
+      sb.ledger.unshift({
+        id: nextSeq(sb, "led", "LED-"),
+        userId: wd.userId,
+        kind: "withdrawal",
+        amountPaisa: -wd.amountPaisa,
+        balanceAfterPaisa: w.balancePaisa,
+        referenceId: wd.id,
+        idempotencyKey: `wd-settle:${wd.id}`,
+        description: `Settled withdrawal ${wd.id} (Ref: ${cleanRef})`,
+        createdAt: new Date().toISOString(),
+      });
+    } else {
+      w.balancePaisa += wd.amountPaisa;
+      sb.ledger.unshift({
+        id: nextSeq(sb, "led", "LED-"),
+        userId: wd.userId,
+        kind: "withdrawal_release",
+        amountPaisa: wd.amountPaisa,
+        balanceAfterPaisa: w.balancePaisa,
+        referenceId: wd.id,
+        idempotencyKey: `wd-release:${wd.id}`,
+        description: `Refunded rejected withdrawal ${wd.id}: ${cleanNote}`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    w.updatedAt = new Date().toISOString();
+    sb.wallets.set(wd.userId, w);
+    await this.addAudit(actor.name, actor.role, "tx", decision === "approve" ? "Approved withdrawal" : "Rejected withdrawal", wd.id, cleanRef || cleanNote);
+    const list = await this.listWithdrawals();
+    return { ok: true, withdrawal: list.find((x) => x.id === wd.id)! };
+  },
+
+  async listLedger(userId?: string): Promise<LedgerEntryDTO[]> {
+    if ((await this.mode()) === "mongodb") {
+      const q = userId ? { userId } : {};
+      const docs = await Models.LedgerEntry().find(q).sort({ createdAt: -1 }).limit(300).lean();
+      return docs.map((e) => ({
+        id: e._id,
+        userId: e.userId,
+        kind: e.kind,
+        amountPaisa: e.amountPaisa,
+        balanceAfterPaisa: e.balanceAfterPaisa,
+        referenceId: e.referenceId,
+        description: e.description,
+        createdAt: e.createdAt.toISOString(),
+      }));
+    }
+    const sb = await getSandbox();
+    const list = userId ? sb.ledger.filter((e) => e.userId === userId) : sb.ledger;
+    return list.map(({ idempotencyKey: _ignored, ...rest }) => rest);
+  },
+
+  async adjustUserWallet(
+    userId: string,
+    amountPkrSigned: number,
+    reason: string,
+    actor: { name: string; role: string }
+  ): Promise<{ ok: true; wallet: WalletDTO } | { ok: false; error: string }> {
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 4) return { ok: false, error: "Provide a clear audit reason (4+ chars)." };
+    const amountPaisa = Math.round(amountPkrSigned * 100);
+    if (!amountPaisa || Math.abs(amountPaisa) > 100_000 * 100) {
+      return { ok: false, error: "Adjustment must be non-zero and within PKR 100,000 per operation." };
+    }
+
+    if ((await this.mode()) === "mongodb") {
+      const targetUser = await Models.User().findById(userId).lean();
+      if (!targetUser) return { ok: false, error: "Member not found." };
+      await this.getWallet(userId);
+      const session = await mongoose.startSession();
+      try {
+        let out: { ok: true; wallet: WalletDTO } | { ok: false; error: string } = {
+          ok: false,
+          error: "Adjustment failed.",
+        };
+        await session.withTransaction(async () => {
+          const query =
+            amountPaisa < 0
+              ? { _id: userId, balancePaisa: { $gte: Math.abs(amountPaisa) } }
+              : { _id: userId };
+          const w = await Models.Wallet().findOneAndUpdate(
+            query,
+            { $inc: { balancePaisa: amountPaisa }, $set: { updatedAt: new Date() } },
+            { new: true, session }
+          );
+          if (!w) {
+            out = { ok: false, error: "Insufficient balance for debit adjustment." };
+            return;
+          }
+          const adjId = `ADJ-${Date.now()}-${crypto.randomInt(10, 99)}`;
+          await Models.LedgerEntry().create(
+            [
+              {
+                _id: `LED-${Date.now()}-${crypto.randomInt(100, 999)}`,
+                userId,
+                kind: "adjustment",
+                amountPaisa,
+                balanceAfterPaisa: w.balancePaisa,
+                referenceId: adjId,
+                idempotencyKey: `adj:${adjId}`,
+                description: `Admin adjustment by ${actor.name}: ${cleanReason}`,
+              },
+            ],
+            { session }
+          );
+          await Models.AuditLog().create(
+            [
+              {
+                _id: `L-${Date.now()}-${crypto.randomInt(10, 99)}`,
+                actorName: actor.name,
+                actorRole: actor.role,
+                type: "tx",
+                action: amountPaisa > 0 ? "Credited wallet" : "Debited wallet",
+                target: userId,
+                detail: `PKR ${(amountPaisa / 100).toFixed(0)} · ${cleanReason}`,
+              },
+            ],
+            { session }
+          );
+          out = {
+            ok: true,
+            wallet: {
+              userId: w._id,
+              balancePaisa: w.balancePaisa,
+              heldPaisa: w.heldPaisa,
+              totalDepositedPaisa: w.totalDepositedPaisa,
+              totalWithdrawnPaisa: w.totalWithdrawnPaisa,
+              updatedAt: w.updatedAt.toISOString(),
+            },
+          };
+        });
+        return out;
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    const sb = await getSandbox();
     const u = sb.users.find((x) => x.id === userId);
-    if (u) u.status = "active";
-    return { ok: true };
+    if (!u) return { ok: false, error: "Member not found." };
+    const w = await this.getWallet(userId);
+    if (amountPaisa < 0 && w.balancePaisa < Math.abs(amountPaisa)) {
+      return { ok: false, error: "Insufficient balance for debit adjustment." };
+    }
+    w.balancePaisa += amountPaisa;
+    w.updatedAt = new Date().toISOString();
+    sb.wallets.set(userId, w);
+    const adjId = `ADJ-${Date.now()}`;
+    sb.ledger.unshift({
+      id: nextSeq(sb, "led", "LED-"),
+      userId,
+      kind: "adjustment",
+      amountPaisa,
+      balanceAfterPaisa: w.balancePaisa,
+      referenceId: adjId,
+      idempotencyKey: `adj:${adjId}`,
+      description: `Admin adjustment by ${actor.name}: ${cleanReason}`,
+      createdAt: new Date().toISOString(),
+    });
+    await this.addAudit(actor.name, actor.role, "tx", amountPaisa > 0 ? "Credited wallet" : "Debited wallet", userId, cleanReason);
+    return { ok: true, wallet: { ...w } };
+  },
+
+  async redeemPromoCode(
+    codeInput: string,
+    userId: string
+  ): Promise<{ ok: boolean; message: string; creditedPaisa?: number; wallet?: WalletDTO }> {
+    const check = await this.checkPromoCode(codeInput, userId);
+    if (!check.ok || !check.promo) return { ok: false, message: check.message };
+    const promo = check.promo;
+
+    if (promo.type !== "fixed") {
+      return {
+        ok: false,
+        message: `${promo.code} is a ${promo.value}% deposit boost code (up to PKR ${promo.cap}). Submit a deposit and note the code in support/reference.`,
+      };
+    }
+
+    const creditPaisa = promo.value * 100;
+    if ((await this.mode()) === "mongodb") {
+      const existingCount = await Models.PromoRedemption().countDocuments({ promoId: promo.id, userId });
+      if (existingCount >= promo.perUser) {
+        return { ok: false, message: "You have already redeemed this promo code." };
+      }
+      await this.getWallet(userId);
+      const session = await mongoose.startSession();
+      try {
+        let out: { ok: boolean; message: string; creditedPaisa?: number; wallet?: WalletDTO } = {
+          ok: false,
+          message: "Could not redeem promo.",
+        };
+        await session.withTransaction(async () => {
+          const again = await Models.PromoRedemption().countDocuments({ promoId: promo.id, userId }).session(session);
+          if (again >= promo.perUser) {
+            out = { ok: false, message: "You have already redeemed this promo code." };
+            return;
+          }
+          const redId = `PR-${Date.now()}-${crypto.randomInt(10, 99)}`;
+          await Models.PromoRedemption().create(
+            [{ _id: redId, promoId: promo.id, userId, amount: promo.value }],
+            { session }
+          );
+          const w = await Models.Wallet().findByIdAndUpdate(
+            userId,
+            { $inc: { balancePaisa: creditPaisa }, $set: { updatedAt: new Date() } },
+            { new: true, session }
+          );
+          await Models.LedgerEntry().create(
+            [
+              {
+                _id: `LED-${Date.now()}-${crypto.randomInt(100, 999)}`,
+                userId,
+                kind: "promo",
+                amountPaisa: creditPaisa,
+                balanceAfterPaisa: w!.balancePaisa,
+                referenceId: promo.id,
+                idempotencyKey: `promo:${promo.id}:${userId}:${again + 1}`,
+                description: `Redeemed promo ${promo.code}`,
+              },
+            ],
+            { session }
+          );
+          out = {
+            ok: true,
+            message: `${promo.code} redeemed! PKR ${promo.value} added to your wallet.`,
+            creditedPaisa: creditPaisa,
+            wallet: {
+              userId: w!._id,
+              balancePaisa: w!.balancePaisa,
+              heldPaisa: w!.heldPaisa,
+              totalDepositedPaisa: w!.totalDepositedPaisa,
+              totalWithdrawnPaisa: w!.totalWithdrawnPaisa,
+              updatedAt: w!.updatedAt.toISOString(),
+            },
+          };
+        });
+        return out;
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    const sb = await getSandbox();
+    const prior = sb.redemptions.filter((r) => r.promoId === promo.id && r.userId === userId).length;
+    if (prior >= promo.perUser) {
+      return { ok: false, message: "You have already redeemed this promo code." };
+    }
+    const w = await this.getWallet(userId);
+    sb.redemptions.push({
+      id: nextSeq(sb, "r", "PR-"),
+      promoId: promo.id,
+      userId,
+      amount: promo.value,
+      createdAt: new Date().toISOString(),
+    });
+    w.balancePaisa += creditPaisa;
+    w.updatedAt = new Date().toISOString();
+    sb.wallets.set(userId, w);
+    sb.ledger.unshift({
+      id: nextSeq(sb, "led", "LED-"),
+      userId,
+      kind: "promo",
+      amountPaisa: creditPaisa,
+      balanceAfterPaisa: w.balancePaisa,
+      referenceId: promo.id,
+      idempotencyKey: `promo:${promo.id}:${userId}:${prior + 1}`,
+      description: `Redeemed promo ${promo.code}`,
+      createdAt: new Date().toISOString(),
+    });
+    return {
+      ok: true,
+      message: `${promo.code} redeemed! PKR ${promo.value} added to your wallet.`,
+      creditedPaisa: creditPaisa,
+      wallet: { ...w },
+    };
   },
 
   async updatePromo(
@@ -1796,8 +2788,11 @@ export const Store = {
   },
 
   async exportPlatformJson(actor: { name: string; role: string }) {
-    const [users, promos, giveaways, announcements, tickets, auditLogs, settings] = await Promise.all([
+    const [users, deposits, withdrawals, ledger, promos, giveaways, announcements, tickets, auditLogs, settings] = await Promise.all([
       this.listUsers(),
+      this.listDeposits(),
+      this.listWithdrawals(),
+      this.listLedger(),
       this.listPromos(),
       this.listGiveaways(),
       this.listAnnouncements(false),
@@ -1806,7 +2801,7 @@ export const Store = {
       this.getSettings(),
     ]);
     await this.addAudit(actor.name, actor.role, "settings", "Exported platform JSON", "all", `${users.length} users`);
-    return { exportedAt: new Date().toISOString(), settings, users, promos, giveaways, announcements, tickets, auditLogs };
+    return { exportedAt: new Date().toISOString(), settings, users, deposits, withdrawals, ledger, promos, giveaways, announcements, tickets, auditLogs };
   },
 };
 

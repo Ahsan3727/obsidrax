@@ -6,7 +6,7 @@ import { getEnvStatus } from "@/lib/env";
 import { checkRateLimit, getClientIp, safeError } from "@/lib/security";
 
 const SignSchema = z.object({
-  purpose: z.enum(["support_attachment", "kyc_preview"]).default("support_attachment"),
+  purpose: z.enum(["deposit_receipt", "support_attachment", "kyc_preview"]).default("deposit_receipt"),
 });
 
 export async function POST(req: NextRequest) {

@@ -239,13 +239,11 @@ Before starting Phase 1 implementation, confirm:
 
 Implemented as a unified **Next.js 16 App Router + Tailwind CSS v4 + NextAuth v4 + Mongoose + Zod** application in this workspace:
 
-- **Completed (Phases 1–4 Neutral & Informational Scope):**
-  - App routes: `/` (public overview), `/login`, `/signup`, `/dashboard` (member workspace), `/admin` (12-section admin console).
-  - Real backend API routes under `src/app/api/**` backed by MongoDB Atlas (`/obsidrax`, isolated from shared `gss_collection`) with an automatic sandbox fallback when unconfigured:
-    - Auth & account security: NextAuth credentials sessions, registration, password change, rate limiting, same-origin CSRF checks, server-side RBAC (`owner`, `finance`, `support`, `member`), RFC 6238 TOTP 2FA setup/enable/disable, and server-hashed 6-digit OTP challenges (`devCode` suppressed in `NODE_ENV=production`).
-    - Admin operations & audit logging: Overview, Users (search/sort/bulk actions/drawer), Promos (+ eligibility tester), Free Giveaways (`crypto.randomInt` draws), Announcements (pin/publish), Support replies, Audit logs (+ CSV export), Settings (general/limits/2FA/team/JSON export).
-    - Informational modules: Read-only `Parrot Lab` and `Team Network` views in both admin and member experiences.
-    - Private upload signing: `/api/uploads/sign` generating `type: "authenticated"` Cloudinary upload parameters (`<= 5 MB`, JPEG/PNG/WebP).
-- **Intentionally Gated (Phase 5 & Deferred Live Delivery):**
-  - Real-money wallet crediting, bank deposits/withdrawals, fixed `5%–8.5%/day` ROI payout jobs, and multi-level deposit commission payouts remain gated behind Phase 5 compliance sign-off (`phase5FinancialModulesGated: true`).
-  - External Email/SMS provider delivery for production OTP codes requires wiring an SMTP/SMS gateway before production member onboarding.
+- **Completed Production Scope:**
+  - App routes: `/` (landing overview), `/login` (NextAuth + TOTP), `/signup` (3-step wizard with live username check + 3D interactive wallet card, **OTP removed**), `/dashboard` (complete member console with mobile bottom nav, slide-out drawer, All Wallets, Deposit with Cloudinary receipt upload, Withdraw with atomic balance hold, History, Report, Summary, Promo Centre check/redeem, Lucky Draw, Parrot Lab calculator showcase, Team Network referral tracker, Support, Settings, Help), `/admin` (full 12-section admin console with live financial charts, bank donuts, deposit/withdrawal review drawer & authenticated receipt viewer, owner wallet adjustment tool, confetti giveaway draws, TOTP 2FA, team RBAC, audit logs, settings).
+  - Real backend API routes under `src/app/api/**` backed by MongoDB Atlas (`/obsidrax`, isolated from `gss_collection`) with an automatic sandbox fallback when unconfigured:
+    - Integer-paisa ACID wallet & double-entry `LedgerEntry` (`Wallet`, `DepositRequest`, `WithdrawalRequest`, `LedgerEntry` inside MongoDB multi-document sessions with `idempotencyKey` uniqueness and atomic balance holds).
+    - Cloudinary `type: "authenticated"` upload signing (`/api/uploads/sign`) and RBAC-verified private receipt proxy (`/api/uploads/view`).
+    - Direct registration (no OTP challenge endpoints), `bcryptjs` password hashing, rate limiting, same-origin CSRF guards, server-side RBAC (`owner`, `finance`, `support`, `member`), and RFC 6238 TOTP 2FA for admins.
+- **Excluded Per Compliance Policy:**
+  - Automated fixed high-yield daily ROI payout jobs (`5%–8.5%/day` / `process_daily_earnings`) and automated multi-level deposit commission payouts (`11/4/3/2/1%`) remain intentionally excluded; `Parrot Lab` and `Team Network` function strictly as informational previews and direct-invite trackers.

@@ -55,8 +55,15 @@ export function createAuthenticatedUploadSignature(subFolder = "private"): Signe
   };
 }
 
+/** Validate Cloudinary public_id belongs strictly inside OBSIDRAX private folders. */
+export function isValidObsidraxPublicId(publicId: string): boolean {
+  return /^obsidrax\/(deposit_receipt|support_attachment|kyc_preview|private)\/[a-zA-Z0-9_-]{4,120}$/.test(
+    publicId.trim()
+  );
+}
+
 /** Generate a short-lived signed download URL for an authenticated Cloudinary asset. */
-export function createSignedAssetUrl(publicId: string, ttlSeconds = 300): string {
+export function createSignedAssetUrl(publicId: string, format = "png", ttlSeconds = 300): string {
   const env = getRawEnv();
   const cloudName = env.CLOUDINARY_CLOUD_NAME?.trim();
   const apiKey = env.CLOUDINARY_API_KEY?.trim();
@@ -66,19 +73,48 @@ export function createSignedAssetUrl(publicId: string, ttlSeconds = 300): string
     throw new Error("Cloudinary credentials are not configured.");
   }
 
-  const expiresAt = Math.floor(Date.now() / 1000) + ttlSeconds;
-  const format = "png";
-  const toSign = `expires_at=${expiresAt}&public_id=${publicId}&type=authenticated${apiSecret}`;
-  const signature = crypto.createHash("sha1").update(toSign).digest("hex");
+  const safeFormat = format.replace(/[^a-z0-9]/gi, "").toLowerCase() || "png";
+  const timestamp = Math.floor(Date.now() / 1000);
+  const expiresAt = timestamp + ttlSeconds;
+  const params: Record<string, string | number> = {
+    expires_at: expiresAt,
+    format: safeFormat,
+    public_id: publicId,
+    timestamp,
+    type: "authenticated",
+  };
+  const serialized = Object.keys(params)
+    .sort()
+    .map((k) => `${k}=${params[k]}`)
+    .join("&");
+  const signature = crypto.createHash("sha1").update(`${serialized}${apiSecret}`).digest("hex");
 
   const qs = new URLSearchParams({
     api_key: apiKey,
     expires_at: String(expiresAt),
+    format: safeFormat,
     public_id: publicId,
     signature,
+    timestamp: String(timestamp),
     type: "authenticated",
-    format,
   });
 
   return `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/download?${qs.toString()}`;
+}
+
+/** Fetch an authenticated Cloudinary asset server-side using Basic API credentials fallback or signed download. */
+export async function fetchAuthenticatedAsset(publicId: string, format = "png"): Promise<{
+  ok: boolean;
+  status: number;
+  contentType: string;
+  body?: ArrayBuffer;
+}> {
+  const signedUrl = createSignedAssetUrl(publicId, format, 120);
+  const res = await fetch(signedUrl, { cache: "no-store" });
+  if (!res.ok) {
+    return { ok: false, status: res.status, contentType: "application/octet-stream" };
+  }
+  const contentType = res.headers.get("content-type") || `image/${format === "jpg" ? "jpeg" : format}`;
+  const body = await res.arrayBuffer();
+  return { ok: true, status: 200, contentType, body };
 }

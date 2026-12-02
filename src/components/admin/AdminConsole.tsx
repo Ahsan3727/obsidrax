@@ -27,23 +27,28 @@ import { useToast } from "@/components/Providers";
 import { ParrotLabView } from "@/components/shared/ParrotLabView";
 import { TeamNetworkView } from "@/components/shared/TeamNetworkView";
 import { can, type AdminRole, type Permission } from "@/lib/rbac";
+import { formatPkr } from "@/lib/reference";
 import type {
   AnnouncementDTO,
   AuditLogDTO,
+  DepositDTO,
   GiveawayDTO,
+  LedgerEntryDTO,
   PlatformSettingsDTO,
   PromoDTO,
   SupportTicketDTO,
   UserDTO,
+  WalletDTO,
+  WithdrawalDTO,
 } from "@/lib/store";
 import {
   AnnouncementsSection,
   AuditSection,
-  GatedTransactionsSection,
   GiveawaysSection,
   PromosSection,
   SettingsSection,
   SupportSection,
+  TransactionsSection,
   UsersSection,
 } from "./AdminSections";
 
@@ -77,7 +82,7 @@ const NAV_GROUPS: Array<{ group: string; items: NavItem[] }> = [
     ],
   },
   {
-    group: "Money (Gated)",
+    group: "Money & Users",
     items: [
       { id: "transactions", label: "Transactions", perm: "tx", icon: ArrowLeftRight },
       { id: "users", label: "Users", perm: "users", icon: Users },
@@ -125,6 +130,11 @@ export function AdminConsole({
   const [storageMode, setStorageMode] = useState<"mongodb" | "sandbox">("sandbox");
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [users, setUsers] = useState<UserDTO[]>([]);
+  const [wallets, setWallets] = useState<Record<string, WalletDTO>>({});
+  const [deposits, setDeposits] = useState<DepositDTO[]>([]);
+  const [withdrawals, setWithdrawals] = useState<WithdrawalDTO[]>([]);
+  const [ledger, setLedger] = useState<LedgerEntryDTO[]>([]);
+  const [anaDays, setAnaDays] = useState<7 | 30 | 90>(30);
   const [promos, setPromos] = useState<PromoDTO[]>([]);
   const [giveaways, setGiveaways] = useState<GiveawayDTO[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementDTO[]>([]);
@@ -142,6 +152,9 @@ export function AdminConsole({
         setCounts(ov.counts || {});
         setSettings(ov.settings || null);
         setAuditLogs(ov.recentAudit || []);
+        if (ov.wallets) setWallets(ov.wallets);
+        if (ov.recentDeposits) setDeposits(ov.recentDeposits);
+        if (ov.recentWithdrawals) setWithdrawals(ov.recentWithdrawals);
       }
 
       const calls: Array<Promise<void>> = [];
@@ -150,6 +163,19 @@ export function AdminConsole({
           fetch("/api/admin/users", { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
             .then((d) => d?.users && setUsers(d.users))
+        );
+      }
+      if (can(actor.role, "tx")) {
+        calls.push(
+          fetch("/api/admin/transactions", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+              if (!d) return;
+              if (d.deposits) setDeposits(d.deposits);
+              if (d.withdrawals) setWithdrawals(d.withdrawals);
+              if (d.ledger) setLedger(d.ledger);
+              if (d.wallets) setWallets(d.wallets);
+            })
         );
       }
       if (can(actor.role, "promo")) {
@@ -231,6 +257,45 @@ export function AdminConsole({
   const openTicketCount = tickets.filter((t) => t.status === "open").length;
   const pendingTicketCount = tickets.filter((t) => t.status === "pending").length;
   const resolvedTicketCount = tickets.filter((t) => t.status === "resolved").length;
+  const pendDeps = deposits.filter((d) => d.status === "pending").length || (counts.pendingDeposits ?? 0);
+  const pendWds = withdrawals.filter((w) => w.status === "pending").length || (counts.pendingWithdrawals ?? 0);
+  const txPendingCount = pendDeps + pendWds;
+
+  const bankColors = ["#4361ee", "#f72585", "#12a97d", "#e8a317", "#4cc9f0", "#7c3aed"];
+  const bankTotalsMap = new Map<string, number>();
+  for (const d of deposits) {
+    bankTotalsMap.set(d.bankName, (bankTotalsMap.get(d.bankName) ?? 0) + Math.round(d.amountPaisa / 100));
+  }
+  const bankSlices = [...bankTotalsMap.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([label, value], i) => ({ label, value, color: bankColors[i % bankColors.length]! }));
+
+  const cutoffMs = Date.now() - anaDays * 86_400_000;
+  const bucketLabels = Array.from({ length: 6 }, (_, idx) => `B${idx + 1}`);
+  const bucketDepVals = Array(6).fill(0);
+  const bucketWdVals = Array(6).fill(0);
+  const spanMs = anaDays * 86_400_000;
+  for (const d of deposits) {
+    const t = new Date(d.createdAt).getTime();
+    if (t >= cutoffMs) {
+      const idx = Math.min(5, Math.max(0, Math.floor(((t - cutoffMs) / spanMs) * 6)));
+      bucketDepVals[idx] += Math.round(d.netPaisa / 100);
+    }
+  }
+  for (const w of withdrawals) {
+    const t = new Date(w.createdAt).getTime();
+    if (t >= cutoffMs) {
+      const idx = Math.min(5, Math.max(0, Math.floor(((t - cutoffMs) / spanMs) * 6)));
+      bucketWdVals[idx] += Math.round(w.amountPaisa / 100);
+    }
+  }
+
+  const topDepositors = users
+    .filter((u) => u.role === "member")
+    .map((u) => ({ user: u, w: wallets[u.id] }))
+    .sort((a, b) => (b.w?.totalDepositedPaisa ?? 0) - (a.w?.totalDepositedPaisa ?? 0))
+    .slice(0, 6);
 
   return (
     <div className="grid min-h-screen bg-[var(--bg)] text-[var(--text)] lg:grid-cols-[256px_minmax(0,1fr)]">
@@ -293,6 +358,16 @@ export function AdminConsole({
                     >
                       <Icon className="h-4 w-4 shrink-0" />
                       <span className="flex-1">{item.label}</span>
+                      {item.id === "transactions" && txPendingCount > 0 && (
+                        <span className="rounded-full bg-[var(--wait-bg)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--wait-t)]">
+                          {txPendingCount}
+                        </span>
+                      )}
+                      {item.id === "support" && (openTicketCount || counts.openTickets || 0) > 0 && (
+                        <span className="rounded-full bg-[var(--bad-bg)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--bad-t)]">
+                          {openTicketCount || counts.openTickets}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -353,19 +428,43 @@ export function AdminConsole({
           {route === "dashboard" && (
             <div className="flex flex-col gap-5">
               <div>
-                <h1 className="text-2xl font-extrabold tracking-tight">Dashboard</h1>
+                <h1 className="text-2xl font-extrabold tracking-tight">Welcome back, {actor.name}</h1>
                 <p className="text-sm text-[var(--gray)]">
-                  Server-authenticated overview across OBSIDRAX neutral &amp; informational modules.
+                  Live overview across wallet deposits, withdrawals, members, promos, and support.
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {[
-                  { label: "Total accounts", val: counts.totalUsers ?? 0, sp: [2, 5, 9, 14, 19, counts.totalUsers ?? 0] },
-                  { label: "Active members", val: counts.activeMembers ?? 0, sp: [1, 4, 7, 10, 15, counts.activeMembers ?? 0] },
-                  { label: "Active promos", val: counts.activePromos ?? 0, sp: [1, 1, 2, 2, 3, counts.activePromos ?? 0] },
-                  { label: "Open giveaways", val: counts.openGiveaways ?? 0, sp: [0, 1, 1, 1, 2, counts.openGiveaways ?? 0] },
-                  { label: "Open tickets", val: counts.openTickets ?? 0, sp: [3, 2, 4, 2, 1, counts.openTickets ?? 0] },
-                  { label: "Live announcements", val: counts.publishedAnnouncements ?? 0, sp: [1, 1, 2, 2, 2, counts.publishedAnnouncements ?? 0] },
+                  {
+                    label: "Approved deposits",
+                    val: formatPkr(counts.totalDepositedPaisa ?? 0),
+                    sp: [1, 3, 2, 5, 7, Math.max(1, Math.round((counts.totalDepositedPaisa ?? 0) / 100000))],
+                  },
+                  {
+                    label: "Settled withdrawals",
+                    val: formatPkr(counts.totalWithdrawnPaisa ?? 0),
+                    sp: [1, 2, 1, 3, 2, Math.max(1, Math.round((counts.totalWithdrawnPaisa ?? 0) / 100000))],
+                  },
+                  {
+                    label: "Pending tx queue",
+                    val: txPendingCount,
+                    sp: [2, 4, 3, 5, 2, txPendingCount],
+                  },
+                  {
+                    label: "Active members",
+                    val: counts.activeMembers ?? activeUsersCount,
+                    sp: [1, 4, 7, 10, 15, counts.activeMembers ?? activeUsersCount],
+                  },
+                  {
+                    label: "Open tickets",
+                    val: counts.openTickets ?? openTicketCount,
+                    sp: [3, 2, 4, 2, 1, counts.openTickets ?? openTicketCount],
+                  },
+                  {
+                    label: "Active promos",
+                    val: counts.activePromos ?? 0,
+                    sp: [1, 1, 2, 2, 3, counts.activePromos ?? 0],
+                  },
                 ].map((k) => (
                   <div
                     key={k.label}
@@ -380,40 +479,98 @@ export function AdminConsole({
                 ))}
               </div>
 
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.4fr_1fr]">
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.45fr_1fr]">
                 <GroupedBarChart
-                  title="Platform module breakdown"
-                  subtitle="Current records across neutral operational modules"
-                  labels={["Users", "Promos", "Giveaways", "Tickets", "Notices"]}
+                  title="Deposits vs withdrawals"
+                  subtitle="Recent transaction flow (PKR across time buckets)"
+                  labels={bucketLabels}
                   series={[
-                    {
-                      name: "Active / Open",
-                      color: "#4361ee",
-                      values: [
-                        activeUsersCount || (counts.activeMembers ?? 0),
-                        counts.activePromos ?? 0,
-                        counts.openGiveaways ?? 0,
-                        openTicketCount || (counts.openTickets ?? 0),
-                        counts.publishedAnnouncements ?? 0,
-                      ],
-                    },
-                    {
-                      name: "Total Records",
-                      color: "#f72585",
-                      values: [
-                        users.length || (counts.totalUsers ?? 0),
-                        promos.length || (counts.activePromos ?? 0),
-                        giveaways.length || (counts.openGiveaways ?? 0),
-                        tickets.length || (counts.openTickets ?? 0),
-                        announcements.length || (counts.publishedAnnouncements ?? 0),
-                      ],
-                    },
+                    { name: "Deposits (PKR)", color: "#4361ee", values: bucketDepVals },
+                    { name: "Withdrawals (PKR)", color: "#f72585", values: bucketWdVals },
                   ]}
                 />
 
+                <div className="flex flex-col gap-5">
+                  <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                    <h2 className="mb-3 font-extrabold">Needs attention</h2>
+                    <div className="flex flex-col gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => can(actor.role, "tx") && setRoute("transactions")}
+                        className="flex items-center justify-between rounded-xl bg-[var(--light)] px-3.5 py-2.5 text-left font-semibold hover:bg-[var(--tint)]"
+                      >
+                        <span>Pending deposit reviews</span>
+                        <Badge variant={pendDeps > 0 ? "wait" : "ok"}>{pendDeps}</Badge>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => can(actor.role, "tx") && setRoute("transactions")}
+                        className="flex items-center justify-between rounded-xl bg-[var(--light)] px-3.5 py-2.5 text-left font-semibold hover:bg-[var(--tint)]"
+                      >
+                        <span>Pending withdrawal payouts</span>
+                        <Badge variant={pendWds > 0 ? "wait" : "ok"}>{pendWds}</Badge>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => can(actor.role, "support") && setRoute("support")}
+                        className="flex items-center justify-between rounded-xl bg-[var(--light)] px-3.5 py-2.5 text-left font-semibold hover:bg-[var(--tint)]"
+                      >
+                        <span>Open support tickets</span>
+                        <Badge variant={(counts.openTickets ?? 0) > 0 ? "bad" : "ok"}>
+                          {counts.openTickets ?? openTicketCount}
+                        </Badge>
+                      </button>
+                    </div>
+                  </section>
+
+                  <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                    <h2 className="mb-3 font-extrabold">Quick actions</h2>
+                    <div className="flex flex-wrap gap-2">
+                      {can(actor.role, "tx") && (
+                        <button
+                          type="button"
+                          onClick={() => setRoute("transactions")}
+                          className="rounded-xl bg-[var(--primary)] px-3 py-2 text-xs font-bold text-[var(--on-primary)]"
+                        >
+                          Review Transactions
+                        </button>
+                      )}
+                      {can(actor.role, "users") && (
+                        <button
+                          type="button"
+                          onClick={() => setRoute("users")}
+                          className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3 py-2 text-xs font-bold"
+                        >
+                          Manage Users
+                        </button>
+                      )}
+                      {can(actor.role, "promo") && (
+                        <button
+                          type="button"
+                          onClick={() => setRoute("promos")}
+                          className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3 py-2 text-xs font-bold"
+                        >
+                          Promo Codes
+                        </button>
+                      )}
+                      {can(actor.role, "announce") && (
+                        <button
+                          type="button"
+                          onClick={() => setRoute("announcements")}
+                          className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3 py-2 text-xs font-bold"
+                        >
+                          Announcements
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                 <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
                   <div className="mb-3 flex items-center justify-between">
-                    <h2 className="font-extrabold">Recent Audit Activity</h2>
+                    <h2 className="font-extrabold">Recent activity</h2>
                     {can(actor.role, "audit") && (
                       <button
                         type="button"
@@ -441,33 +598,122 @@ export function AdminConsole({
                     ))}
                   </ul>
                 </section>
+
+                <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                  <div className="mb-3 flex items-center justify-between">
+                    <h2 className="font-extrabold">Platform settings</h2>
+                    {can(actor.role, "settings") && (
+                      <button
+                        type="button"
+                        onClick={() => setRoute("settings")}
+                        className="text-xs font-bold text-[var(--primary)]"
+                      >
+                        Configure →
+                      </button>
+                    )}
+                  </div>
+                  {settings && (
+                    <dl className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="rounded-xl bg-[var(--light)] p-3">
+                        <dt className="text-[var(--gray)]">Min / Max Deposit</dt>
+                        <dd className="mt-1 font-extrabold">
+                          PKR {settings.minDepositPkr.toLocaleString()} – {settings.maxDepositPkr.toLocaleString()}
+                        </dd>
+                      </div>
+                      <div className="rounded-xl bg-[var(--light)] p-3">
+                        <dt className="text-[var(--gray)]">Min Withdraw / Fee</dt>
+                        <dd className="mt-1 font-extrabold">
+                          PKR {settings.minWithdrawPkr.toLocaleString()} · {settings.depositFeePct}% dep fee
+                        </dd>
+                      </div>
+                      <div className="rounded-xl bg-[var(--light)] p-3">
+                        <dt className="text-[var(--gray)]">Registration</dt>
+                        <dd className="mt-1 font-extrabold">
+                          {settings.allowRegistration ? "Open" : "Paused"}
+                        </dd>
+                      </div>
+                      <div className="rounded-xl bg-[var(--light)] p-3">
+                        <dt className="text-[var(--gray)]">Maintenance</dt>
+                        <dd className="mt-1 font-extrabold">
+                          {settings.maintenanceMode ? "Enabled" : "Live"}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+                </section>
               </div>
             </div>
           )}
 
           {route === "analytics" && (
             <div className="flex flex-col gap-5">
-              <div>
-                <h1 className="text-2xl font-extrabold tracking-tight">Analytics</h1>
-                <p className="text-sm text-[var(--gray)]">
-                  Operational metrics &amp; distributions (financial volume held for Phase 5).
-                </p>
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h1 className="text-2xl font-extrabold tracking-tight">Analytics</h1>
+                  <p className="text-sm text-[var(--gray)]">
+                    Cashflow breakdown, deposit banks, request outcomes, and top members.
+                  </p>
+                </div>
+                <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--card)] p-1">
+                  {([7, 30, 90] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setAnaDays(d)}
+                      className={`rounded-lg px-3 py-1 text-xs font-extrabold ${
+                        anaDays === d
+                          ? "bg-[var(--primary)] text-[var(--on-primary)]"
+                          : "text-[var(--gray)]"
+                      }`}
+                    >
+                      {d}d
+                    </button>
+                  ))}
+                </div>
               </div>
+
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                <DonutChart
-                  title="Accounts by Status"
-                  subtitle="Active, unverified, and suspended members"
-                  slices={[
-                    { label: "Active", value: activeUsersCount, color: "#12a97d" },
-                    { label: "Unverified", value: unverifiedCount, color: "#e8a317" },
-                    { label: "Suspended", value: suspendedCount, color: "#e5384f" },
+                <GroupedBarChart
+                  title="Deposits vs withdrawals"
+                  subtitle={`Last ${anaDays} days across buckets`}
+                  labels={bucketLabels}
+                  series={[
+                    { name: "Deposits (PKR)", color: "#4361ee", values: bucketDepVals },
+                    { name: "Withdrawals (PKR)", color: "#f72585", values: bucketWdVals },
                   ]}
                 />
+
+                <DonutChart
+                  title="Deposits by bank"
+                  subtitle="Volume share across banking & wallet channels"
+                  slices={
+                    bankSlices.length
+                      ? bankSlices
+                      : [{ label: "No deposits yet", value: 1, color: "#6c757d" }]
+                  }
+                />
+
                 <section className="flex flex-col gap-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
                   <div>
-                    <h2 className="text-base font-extrabold">Resolution &amp; Campaign Stacks</h2>
-                    <p className="text-xs text-[var(--gray)]">Support ticket &amp; promo code states</p>
+                    <h2 className="text-base font-extrabold">Request outcomes</h2>
+                    <p className="text-xs text-[var(--gray)]">Deposits, withdrawals &amp; support</p>
                   </div>
+                  <OutcomeStack
+                    label="Deposit requests"
+                    segments={[
+                      { label: "Approved", value: deposits.filter((d) => d.status === "approved").length, color: "#12a97d" },
+                      { label: "Pending", value: pendDeps, color: "#e8a317" },
+                      { label: "Rejected", value: deposits.filter((d) => d.status === "rejected").length, color: "#e5384f" },
+                    ]}
+                  />
+                  <OutcomeStack
+                    label="Withdrawal requests"
+                    segments={[
+                      { label: "Approved", value: withdrawals.filter((w) => w.status === "approved").length, color: "#12a97d" },
+                      { label: "Pending", value: pendWds, color: "#e8a317" },
+                      { label: "Rejected", value: withdrawals.filter((w) => w.status === "rejected").length, color: "#e5384f" },
+                    ]}
+                  />
                   <OutcomeStack
                     label="Support tickets"
                     segments={[
@@ -476,21 +722,65 @@ export function AdminConsole({
                       { label: "Open", value: openTicketCount, color: "#4361ee" },
                     ]}
                   />
-                  <OutcomeStack
-                    label="Promo codes"
-                    segments={[
-                      { label: "Active", value: promos.filter((p) => !p.paused).length, color: "#12a97d" },
-                      { label: "Paused", value: promos.filter((p) => p.paused).length, color: "#6c757d" },
-                    ]}
-                  />
                 </section>
+
+                <DonutChart
+                  title="Accounts by status"
+                  subtitle="Active, unverified, and suspended members"
+                  slices={[
+                    { label: "Active", value: activeUsersCount, color: "#12a97d" },
+                    { label: "Unverified", value: unverifiedCount, color: "#e8a317" },
+                    { label: "Suspended", value: suspendedCount, color: "#e5384f" },
+                  ]}
+                />
               </div>
+
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <h2 className="mb-3 text-base font-extrabold">Top depositors</h2>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[var(--border)] text-[var(--gray)]">
+                      <tr>
+                        <th className="py-2 pr-4">Member</th>
+                        <th className="py-2 pr-4 text-right">Approved Deposits</th>
+                        <th className="py-2 pr-4 text-right">Withdrawn</th>
+                        <th className="py-2 text-right">Available Balance</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {topDepositors.map(({ user, w }) => (
+                        <tr key={user.id} className="border-t border-[var(--border)]">
+                          <td className="py-2.5 pr-4 font-bold">
+                            {user.name} <span className="font-normal text-[var(--gray)]">@{user.username}</span>
+                          </td>
+                          <td className="py-2.5 pr-4 text-right font-semibold tabular-nums">
+                            {formatPkr(w?.totalDepositedPaisa ?? 0)}
+                          </td>
+                          <td className="py-2.5 pr-4 text-right tabular-nums">
+                            {formatPkr(w?.totalWithdrawnPaisa ?? 0)}
+                          </td>
+                          <td className="py-2.5 text-right font-extrabold text-[var(--primary)] tabular-nums">
+                            {formatPkr(w?.balancePaisa ?? 0)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
             </div>
           )}
 
-          {route === "transactions" && <GatedTransactionsSection />}
+          {route === "transactions" && (
+            <TransactionsSection
+              deposits={deposits}
+              withdrawals={withdrawals}
+              ledger={ledger}
+              onRefresh={loadAll}
+            />
+          )}
           {route === "users" && (
-            <UsersSection users={users} role={actor.role} onRefresh={loadAll} />
+            <UsersSection users={users} wallets={wallets} role={actor.role} onRefresh={loadAll} />
           )}
           {route === "promos" && <PromosSection promos={promos} users={users} onRefresh={loadAll} />}
           {route === "giveaways" && <GiveawaysSection giveaways={giveaways} onRefresh={loadAll} />}

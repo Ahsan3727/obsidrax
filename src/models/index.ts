@@ -185,7 +185,7 @@ export interface AuditLogDoc {
   createdAt: Date;
   actorName: string;
   actorRole: string;
-  type: "user" | "promo" | "give" | "support" | "announce" | "settings" | "auth";
+  type: "user" | "tx" | "promo" | "give" | "support" | "announce" | "settings" | "auth";
   action: string;
   target: string;
   detail: string;
@@ -238,21 +238,137 @@ const PlatformSettingSchema = new Schema<PlatformSettingDoc>(
   { versionKey: false }
 );
 
-export interface OtpChallengeDoc {
-  _id: string;
-  userId: string;
-  codeHash: string;
-  attempts: number;
-  expiresAt: Date;
+export interface WalletDoc {
+  _id: string; // matches userId
+  balancePaisa: number;
+  heldPaisa: number;
+  totalDepositedPaisa: number;
+  totalWithdrawnPaisa: number;
+  updatedAt: Date;
 }
 
-const OtpChallengeSchema = new Schema<OtpChallengeDoc>(
+const WalletSchema = new Schema<WalletDoc>(
+  {
+    _id: { type: String, required: true },
+    balancePaisa: { type: Number, default: 0, min: 0 },
+    heldPaisa: { type: Number, default: 0, min: 0 },
+    totalDepositedPaisa: { type: Number, default: 0, min: 0 },
+    totalWithdrawnPaisa: { type: Number, default: 0, min: 0 },
+    updatedAt: { type: Date, default: () => new Date() },
+  },
+  { versionKey: false }
+);
+
+export interface DepositRequestDoc {
+  _id: string;
+  userId: string;
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  txRef: string;
+  amountPaisa: number;
+  feePaisa: number;
+  netPaisa: number;
+  receiptPublicId: string;
+  receiptFormat: string;
+  status: "pending" | "approved" | "rejected";
+  note: string;
+  reviewedBy: string;
+  reviewedAt: Date | null;
+  createdAt: Date;
+}
+
+const DepositRequestSchema = new Schema<DepositRequestDoc>(
   {
     _id: { type: String, required: true },
     userId: { type: String, required: true, index: true },
-    codeHash: { type: String, required: true },
-    attempts: { type: Number, default: 0 },
-    expiresAt: { type: Date, required: true, index: { expires: 0 } },
+    bankName: { type: String, required: true, trim: true },
+    accountName: { type: String, required: true, trim: true },
+    accountNumber: { type: String, required: true, trim: true },
+    txRef: { type: String, required: true, unique: true, trim: true },
+    amountPaisa: { type: Number, required: true, min: 100 },
+    feePaisa: { type: Number, required: true, min: 0 },
+    netPaisa: { type: Number, required: true, min: 0 },
+    receiptPublicId: { type: String, required: true },
+    receiptFormat: { type: String, default: "png" },
+    status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending", index: true },
+    note: { type: String, default: "" },
+    reviewedBy: { type: String, default: "" },
+    reviewedAt: { type: Date, default: null },
+    createdAt: { type: Date, default: () => new Date(), index: true },
+  },
+  { versionKey: false }
+);
+
+export interface WithdrawalRequestDoc {
+  _id: string;
+  userId: string;
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  amountPaisa: number;
+  feePaisa: number;
+  status: "pending" | "approved" | "rejected";
+  payoutRef: string;
+  note: string;
+  reviewedBy: string;
+  reviewedAt: Date | null;
+  createdAt: Date;
+}
+
+const WithdrawalRequestSchema = new Schema<WithdrawalRequestDoc>(
+  {
+    _id: { type: String, required: true },
+    userId: { type: String, required: true, index: true },
+    bankName: { type: String, required: true, trim: true },
+    accountName: { type: String, required: true, trim: true },
+    accountNumber: { type: String, required: true, trim: true },
+    amountPaisa: { type: Number, required: true, min: 100 },
+    feePaisa: { type: Number, default: 0, min: 0 },
+    status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending", index: true },
+    payoutRef: { type: String, default: "" },
+    note: { type: String, default: "" },
+    reviewedBy: { type: String, default: "" },
+    reviewedAt: { type: Date, default: null },
+    createdAt: { type: Date, default: () => new Date(), index: true },
+  },
+  { versionKey: false }
+);
+
+export interface LedgerEntryDoc {
+  _id: string;
+  userId: string;
+  kind:
+    | "deposit"
+    | "withdrawal"
+    | "withdrawal_hold"
+    | "withdrawal_release"
+    | "promo"
+    | "giveaway"
+    | "adjustment";
+  amountPaisa: number; // positive credit or negative debit/hold
+  balanceAfterPaisa: number;
+  referenceId: string;
+  idempotencyKey: string;
+  description: string;
+  createdAt: Date;
+}
+
+const LedgerEntrySchema = new Schema<LedgerEntryDoc>(
+  {
+    _id: { type: String, required: true },
+    userId: { type: String, required: true, index: true },
+    kind: {
+      type: String,
+      enum: ["deposit", "withdrawal", "withdrawal_hold", "withdrawal_release", "promo", "giveaway", "adjustment"],
+      required: true,
+    },
+    amountPaisa: { type: Number, required: true },
+    balanceAfterPaisa: { type: Number, required: true, min: 0 },
+    referenceId: { type: String, required: true },
+    idempotencyKey: { type: String, required: true, unique: true },
+    description: { type: String, required: true },
+    createdAt: { type: Date, default: () => new Date(), index: true },
   },
   { versionKey: false }
 );
@@ -263,6 +379,10 @@ function getModel<T>(name: string, schema: Schema<T>): Model<T> {
 
 export const Models = {
   User: () => getModel<UserDoc>("User", UserSchema),
+  Wallet: () => getModel<WalletDoc>("Wallet", WalletSchema),
+  DepositRequest: () => getModel<DepositRequestDoc>("DepositRequest", DepositRequestSchema),
+  WithdrawalRequest: () => getModel<WithdrawalRequestDoc>("WithdrawalRequest", WithdrawalRequestSchema),
+  LedgerEntry: () => getModel<LedgerEntryDoc>("LedgerEntry", LedgerEntrySchema),
   PromoCode: () => getModel<PromoCodeDoc>("PromoCode", PromoCodeSchema),
   PromoRedemption: () => getModel<PromoRedemptionDoc>("PromoRedemption", PromoRedemptionSchema),
   Giveaway: () => getModel<GiveawayDoc>("Giveaway", GiveawaySchema),
@@ -270,5 +390,4 @@ export const Models = {
   Announcement: () => getModel<AnnouncementDoc>("Announcement", AnnouncementSchema),
   AuditLog: () => getModel<AuditLogDoc>("AuditLog", AuditLogSchema),
   PlatformSetting: () => getModel<PlatformSettingDoc>("PlatformSetting", PlatformSettingSchema),
-  OtpChallenge: () => getModel<OtpChallengeDoc>("OtpChallenge", OtpChallengeSchema),
 };

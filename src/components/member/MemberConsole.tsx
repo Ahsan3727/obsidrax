@@ -4,45 +4,83 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { signOut } from "next-auth/react";
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  BarChart3,
   Bell,
-  CheckCircle2,
+  Clock,
+  Cog,
+  CreditCard,
   Feather,
+  FileText,
   Gift,
   Headphones,
   HelpCircle,
   Home,
-  KeyRound,
-  Lock,
+  LayoutGrid,
   LogOut,
+  Menu,
   ShieldCheck,
   Ticket,
-  UserCog,
+  Upload,
   Users,
   Wallet,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import { OutcomeStack } from "@/components/ui/Charts";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useTheme, useToast } from "@/components/Providers";
 import { ParrotLabView } from "@/components/shared/ParrotLabView";
 import { TeamNetworkView } from "@/components/shared/TeamNetworkView";
-import type { FAQ_ITEMS, NetworkLevelConcept, ParrotConcept } from "@/lib/reference";
-import type { AnnouncementDTO, SupportTicketDTO, UserDTO } from "@/lib/store";
+import { formatPkr, type FAQ_ITEMS, type NetworkLevelConcept, type ParrotConcept } from "@/lib/reference";
+import type {
+  AnnouncementDTO,
+  DepositDTO,
+  LedgerEntryDTO,
+  SupportTicketDTO,
+  UserDTO,
+  WalletDTO,
+  WithdrawalDTO,
+} from "@/lib/store";
 
 type MemberTab =
-  | "home"
+  | "dashboard"
+  | "wallets"
+  | "deposit"
+  | "withdraw"
+  | "history"
+  | "report"
+  | "summary"
   | "parrot-lab"
   | "team-network"
   | "promo"
   | "giveaways"
   | "support"
-  | "profile"
-  | "wallets"
+  | "settings"
   | "help";
 
 interface MemberOverviewData {
   storageMode: "mongodb" | "sandbox";
+  cloudinaryConfigured: boolean;
   user: { id: string; name: string; email: string; username: string; role: string };
-  settings: { siteName: string; supportEmail: string; supportHours: string; maintenanceMode: boolean };
+  referralCode: string;
+  referrals: Array<{ id: string; name: string; username: string; status: string; joinedAt: string }>;
+  wallet: WalletDTO;
+  deposits: DepositDTO[];
+  withdrawals: WithdrawalDTO[];
+  ledger: LedgerEntryDTO[];
+  banks: string[];
+  settings: {
+    siteName: string;
+    supportEmail: string;
+    supportHours: string;
+    maintenanceMode: boolean;
+    minDepositPkr: number;
+    maxDepositPkr: number;
+    minWithdrawPkr: number;
+    depositFeePct: number;
+  };
   announcements: AnnouncementDTO[];
   giveaways: Array<{
     id: string;
@@ -61,39 +99,67 @@ interface MemberOverviewData {
   faq: typeof FAQ_ITEMS;
 }
 
-const TABS: Array<{ id: MemberTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: "home", label: "Home", icon: Home },
+const MENU: Array<{ id: MemberTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: "dashboard", label: "Dashboard", icon: Home },
+  { id: "wallets", label: "All Wallets", icon: Wallet },
+  { id: "deposit", label: "Deposit", icon: ArrowDownLeft },
+  { id: "withdraw", label: "Withdraw", icon: ArrowUpRight },
+  { id: "history", label: "Transaction History", icon: Clock },
+  { id: "report", label: "Report", icon: BarChart3 },
+  { id: "summary", label: "Summary", icon: FileText },
   { id: "parrot-lab", label: "Parrot Lab", icon: Feather },
   { id: "team-network", label: "Team Network", icon: Users },
   { id: "promo", label: "Promo Centre", icon: Ticket },
   { id: "giveaways", label: "Lucky Draw", icon: Gift },
   { id: "support", label: "Support", icon: Headphones },
-  { id: "profile", label: "Profile & Security", icon: UserCog },
-  { id: "wallets", label: "Wallet Gate", icon: Wallet },
+  { id: "settings", label: "Settings", icon: Cog },
   { id: "help", label: "Help", icon: HelpCircle },
 ];
 
 export function MemberConsole() {
   const { theme, toggleTheme } = useTheme();
   const { pushToast } = useToast();
-  const [tab, setTab] = useState<MemberTab>("home");
+  const [tab, setTab] = useState<MemberTab>("dashboard");
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [data, setData] = useState<MemberOverviewData | null>(null);
   const [profile, setProfile] = useState<UserDTO | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Deposit state
+  const [depBank, setDepBank] = useState("HBL");
+  const [depAccName, setDepAccName] = useState("");
+  const [depAccNum, setDepAccNum] = useState("");
+  const [depTxRef, setDepTxRef] = useState("");
+  const [depAmt, setDepAmt] = useState("1000");
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptPreview, setReceiptPreview] = useState<string>("");
+  const [depSubmitting, setDepSubmitting] = useState(false);
+
+  // Withdraw state
+  const [wdBank, setWdBank] = useState("HBL");
+  const [wdAccName, setWdAccName] = useState("");
+  const [wdAccNum, setWdAccNum] = useState("");
+  const [wdAmt, setWdAmt] = useState("500");
+  const [wdSubmitting, setWdSubmitting] = useState(false);
+
+  // History filter
+  const [histFilter, setHistFilter] = useState<string>("");
+  const [histQuery, setHistQuery] = useState<string>("");
+
+  // Promo state
   const [promoCode, setPromoCode] = useState("");
   const [promoResult, setPromoResult] = useState<{ ok: boolean; message: string } | null>(null);
 
+  // Support state
   const [ticketSubject, setTicketSubject] = useState("");
   const [ticketMessage, setTicketMessage] = useState("");
   const [submittingTicket, setSubmittingTicket] = useState(false);
 
+  // Settings / Profile / Password state (NO OTP)
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [curPw, setCurPw] = useState("");
   const [newPw, setNewPw] = useState("");
-  const [otpInput, setOtpInput] = useState("");
-  const [otpDevHint, setOtpDevHint] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -104,33 +170,182 @@ export function MemberConsole() {
       if (!ovRes.ok) throw new Error("Failed to load overview");
       const json = (await ovRes.json()) as MemberOverviewData;
       setData(json);
+      if (json.banks?.length && !json.banks.includes(depBank)) {
+        setDepBank(json.banks[0]!);
+      }
       if (profRes.ok) {
         const pj = await profRes.json();
         setProfile(pj.user);
         setEditName(pj.user?.name || "");
         setEditPhone(pj.user?.phone || "");
+        setDepAccName((prev) => prev || pj.user?.name || "");
+        setWdAccName((prev) => prev || pj.user?.name || "");
       }
     } catch {
       pushToast("Could not load member dashboard.", "err");
     } finally {
       setLoading(false);
     }
-  }, [pushToast]);
+  }, [depBank, pushToast]);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  function onSelectReceipt(file: File | null) {
+    setReceiptFile(file);
+    if (!file) {
+      setReceiptPreview("");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      pushToast("Receipt file must be 5 MB or smaller.", "err");
+      setReceiptFile(null);
+      setReceiptPreview("");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setReceiptPreview(typeof reader.result === "string" ? reader.result : "");
+    reader.readAsDataURL(file);
+  }
+
+  async function handleDepositSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!data) return;
+    if (!receiptFile) {
+      pushToast("Please attach your bank transfer receipt photo.", "err");
+      return;
+    }
+    const amountPkr = Number(depAmt);
+    if (!amountPkr || amountPkr < data.settings.minDepositPkr || amountPkr > data.settings.maxDepositPkr) {
+      pushToast(
+        `Amount must be between PKR ${data.settings.minDepositPkr} and PKR ${data.settings.maxDepositPkr}.`,
+        "err"
+      );
+      return;
+    }
+
+    setDepSubmitting(true);
+    try {
+      const signRes = await fetch("/api/uploads/sign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ purpose: "deposit_receipt" }),
+      });
+      const signJson = await signRes.json();
+      if (!signRes.ok) {
+        pushToast(signJson.error || "Upload storage unavailable.", "err");
+        return;
+      }
+
+      const signed = signJson.signed;
+      const fd = new FormData();
+      fd.append("file", receiptFile);
+      fd.append("api_key", signed.apiKey);
+      fd.append("timestamp", String(signed.timestamp));
+      fd.append("folder", signed.folder);
+      fd.append("type", signed.type);
+      fd.append("signature", signed.signature);
+
+      const upRes = await fetch(signed.uploadUrl, { method: "POST", body: fd });
+      const upJson = await upRes.json();
+      if (!upRes.ok || !upJson.public_id) {
+        pushToast(upJson.error?.message || "Receipt upload to Cloudinary failed.", "err");
+        return;
+      }
+
+      const depRes = await fetch("/api/member/deposit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bankName: depBank,
+          accountName: depAccName,
+          accountNumber: depAccNum,
+          txRef: depTxRef,
+          amountPkr,
+          receiptPublicId: upJson.public_id,
+          receiptFormat: upJson.format || "png",
+        }),
+      });
+      const depJson = await depRes.json();
+      if (!depRes.ok) {
+        pushToast(depJson.error || "Could not submit deposit.", "err");
+        return;
+      }
+
+      pushToast(`Deposit ${depJson.deposit.txRef} submitted for admin review.`);
+      setDepAccNum("");
+      setDepTxRef("");
+      setReceiptFile(null);
+      setReceiptPreview("");
+      load();
+    } catch {
+      pushToast("Error uploading receipt or submitting deposit.", "err");
+    } finally {
+      setDepSubmitting(false);
+    }
+  }
+
+  async function handleWithdrawSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!data) return;
+    const amountPkr = Number(wdAmt);
+    if (!amountPkr || amountPkr < data.settings.minWithdrawPkr) {
+      pushToast(`Minimum withdrawal is PKR ${data.settings.minWithdrawPkr}.`, "err");
+      return;
+    }
+
+    setWdSubmitting(true);
+    try {
+      const res = await fetch("/api/member/withdraw", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bankName: wdBank,
+          accountName: wdAccName,
+          accountNumber: wdAccNum,
+          amountPkr,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        pushToast(json.error || "Withdrawal failed.", "err");
+        return;
+      }
+      pushToast("Withdrawal requested — funds placed on temporary hold until payout.");
+      setWdAccNum("");
+      load();
+    } finally {
+      setWdSubmitting(false);
+    }
+  }
+
   async function handlePromoCheck(e: React.FormEvent) {
     e.preventDefault();
-    if (!promoCode.trim()) return;
     const res = await fetch("/api/member/promos/check", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: promoCode.trim() }),
+      body: JSON.stringify({ code: promoCode }),
     });
     const json = await res.json();
-    setPromoResult({ ok: Boolean(json.ok), message: json.message || json.error || "Checked." });
+    setPromoResult({ ok: Boolean(json.ok), message: json.message || json.error || "Checked" });
+  }
+
+  async function handlePromoRedeem() {
+    const res = await fetch("/api/member/promos/redeem", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: promoCode }),
+    });
+    const json = await res.json();
+    setPromoResult({ ok: Boolean(res.ok && json.ok), message: json.message || json.error || "Processed" });
+    if (res.ok && json.ok) {
+      pushToast(json.message);
+      setPromoCode("");
+      load();
+    } else {
+      pushToast(json.error || json.message || "Could not redeem promo.", "err");
+    }
   }
 
   async function handleEnterGiveaway(giveawayId: string) {
@@ -141,10 +356,10 @@ export function MemberConsole() {
     });
     const json = await res.json();
     if (!res.ok) {
-      pushToast(json.error || "Unable to enter.", "err");
+      pushToast(json.error || "Could not enter.", "err");
       return;
     }
-    pushToast("Free giveaway entry recorded.");
+    pushToast(json.message);
     load();
   }
 
@@ -159,7 +374,7 @@ export function MemberConsole() {
       });
       const json = await res.json();
       if (!res.ok) {
-        pushToast(json.error || "Failed to submit ticket.", "err");
+        pushToast(json.error || "Could not create ticket.", "err");
         return;
       }
       setTicketSubject("");
@@ -171,7 +386,7 @@ export function MemberConsole() {
     }
   }
 
-  async function handleProfileSave(e: React.FormEvent) {
+  async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
     const res = await fetch("/api/member/profile", {
       method: "PATCH",
@@ -180,15 +395,15 @@ export function MemberConsole() {
     });
     const json = await res.json();
     if (!res.ok) {
-      pushToast(json.error || "Could not update profile.", "err");
+      pushToast(json.error || "Profile update failed.", "err");
       return;
     }
     setProfile(json.user);
-    pushToast("Profile saved.");
+    pushToast("Profile updated.");
     load();
   }
 
-  async function handlePasswordSave(e: React.FormEvent) {
+  async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
     const res = await fetch("/api/auth/password", {
       method: "PATCH",
@@ -197,68 +412,144 @@ export function MemberConsole() {
     });
     const json = await res.json();
     if (!res.ok) {
-      pushToast(json.error || "Password update failed.", "err");
+      pushToast(json.error || "Password change failed.", "err");
       return;
     }
     setCurPw("");
     setNewPw("");
-    pushToast("Password updated.");
+    pushToast("Password updated securely.");
   }
 
-  async function handleRequestOtp() {
-    const res = await fetch("/api/member/otp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "request" }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      pushToast(json.error || "OTP request failed.", "err");
-      return;
-    }
-    setOtpDevHint(json.devCode ? `Dev preview code: ${json.devCode}` : "Verification code sent.");
-    pushToast("6-digit verification challenge generated.");
-  }
-
-  async function handleVerifyOtp(e: React.FormEvent) {
-    e.preventDefault();
-    const res = await fetch("/api/member/otp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "verify", code: otpInput }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      pushToast(json.error || "Verification failed.", "err");
-      return;
-    }
-    setOtpInput("");
-    setOtpDevHint("");
-    pushToast("Account verification confirmed.");
-    load();
-  }
-
-  if (loading || !data) {
+  if (loading) {
     return (
-      <div className="mx-auto max-w-5xl p-8 text-center text-sm text-[var(--gray)]">
-        Loading OBSIDRAX member workspace...
+      <div className="grid min-h-screen place-items-center bg-[var(--bg)] text-sm text-[var(--gray)]">
+        Loading OBSIDRAX workspace...
       </div>
     );
   }
 
-  const isAdmin = ["owner", "finance", "support"].includes(data.user.role);
+  if (!data) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[var(--bg)] p-6 text-center">
+        <div className="max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6">
+          <p className="font-bold">Could not load workspace.</p>
+          <button
+            type="button"
+            onClick={load}
+            className="mt-3 rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-bold text-[var(--on-primary)]"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const isAdmin =
+    data.user.role === "owner" || data.user.role === "finance" || data.user.role === "support";
+  const wallet = data.wallet;
+  const depNum = Number(depAmt) || 0;
+  const estDepFee = Math.round((depNum * data.settings.depositFeePct) / 100);
+  const estDepNet = Math.max(0, depNum - estDepFee);
+
+  const ledgerFiltered = data.ledger.filter(
+    (e) =>
+      (!histFilter || e.kind.startsWith(histFilter)) &&
+      (!histQuery.trim() ||
+        `${e.kind} ${e.referenceId} ${e.description}`.toLowerCase().includes(histQuery.toLowerCase()))
+  );
+
+  const promoSumPaisa = data.ledger
+    .filter((l) => l.kind === "promo" || l.kind === "adjustment")
+    .reduce((acc, l) => acc + l.amountPaisa, 0);
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
-      <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--card)]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-[var(--bg)] pb-20 text-[var(--text)] lg:pb-8">
+      {drawerOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50"
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
+
+      <aside
+        aria-label="Member navigation drawer"
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col gap-3 overflow-y-auto border-r border-[var(--border)] bg-[var(--card)] p-4 transition-transform ${
+          drawerOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+          <div className="flex items-center gap-2.5">
             <div className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-[#4361ee] to-[#3f37c9] font-extrabold text-white">
               O
             </div>
             <div>
               <div className="text-sm font-extrabold">{data.settings.siteName}</div>
               <div className="text-[11px] text-[var(--gray)]">@{data.user.username}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(false)}
+            className="rounded-lg p-1.5 text-[var(--gray)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <nav className="flex flex-1 flex-col gap-1">
+          {MENU.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTab(item.id);
+                  setDrawerOpen(false);
+                }}
+                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${
+                  active
+                    ? "bg-[var(--tint)] font-extrabold text-[var(--primary)]"
+                    : "text-[var(--gray)] hover:text-[var(--text)]"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <button
+          type="button"
+          onClick={() => signOut({ callbackUrl: "/login" })}
+          className="flex items-center gap-2 rounded-xl border border-[var(--border)] px-3 py-2.5 text-xs font-bold text-[var(--bad-t)]"
+        >
+          <LogOut className="h-4 w-4" /> Sign Out
+        </button>
+      </aside>
+
+      <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg)]/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open menu"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--card)]"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-[#4361ee] to-[#3f37c9] font-extrabold text-white">
+              O
+            </div>
+            <div>
+              <div className="text-sm font-extrabold">{data.settings.siteName}</div>
+              <div className="text-[11px] font-semibold text-[var(--gray)]">
+                Balance: <span className="text-[var(--text)]">{formatPkr(wallet.balancePaisa)}</span>
+              </div>
             </div>
           </div>
 
@@ -286,9 +577,9 @@ export function MemberConsole() {
 
         <nav
           aria-label="Member sections"
-          className="mx-auto flex max-w-6xl gap-1.5 overflow-x-auto px-4 pb-3"
+          className="mx-auto hidden max-w-6xl gap-1.5 overflow-x-auto px-4 pb-3 lg:flex"
         >
-          {TABS.map((t) => {
+          {MENU.map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
             return (
@@ -296,7 +587,7 @@ export function MemberConsole() {
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                   active
                     ? "bg-[var(--primary)] text-[var(--on-primary)]"
                     : "border border-[var(--border)] bg-[var(--card)] text-[var(--gray)] hover:text-[var(--text)]"
@@ -317,106 +608,649 @@ export function MemberConsole() {
           </div>
         )}
 
-        {tab === "home" && (
-          <div className="flex flex-col gap-6">
-            <section className="rounded-3xl border border-[var(--border)] bg-gradient-to-br from-[#071821] via-[#0c3a44] to-[#081321] p-6 text-white shadow-lg">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+        {tab === "dashboard" && (
+          <div className="animate-rise flex flex-col gap-6">
+            <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#071821] via-[#0c3a44] to-[#081321] p-6 text-white shadow-xl">
+              <div
+                aria-hidden="true"
+                className="animate-orb pointer-events-none absolute -right-10 -top-12 h-44 w-44 rounded-full bg-teal-400/20 blur-xl"
+              />
+              <div
+                aria-hidden="true"
+                className="animate-orb pointer-events-none absolute -bottom-10 right-20 h-32 w-32 rounded-full bg-indigo-500/25 blur-xl"
+                style={{ animationDelay: "-3s" }}
+              />
+
+              <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <div className="text-xs font-extrabold tracking-widest text-teal-300">
-                    OBSIDRAX DIGITAL CORE
+                  <div className="text-xs font-extrabold uppercase tracking-widest text-teal-300">
+                    All Wallets in PKR
                   </div>
-                  <h1 className="mt-1 text-2xl font-extrabold">Welcome, {profile?.name || data.user.name}</h1>
-                  <p className="mt-1 text-sm text-slate-200/85">
-                    Explore informational concepts, check promo eligibility, enter free giveaways, or
-                    manage your account &amp; support tickets.
+                  <div className="mt-1 text-3xl font-extrabold tracking-tight tabular-nums sm:text-4xl">
+                    {formatPkr(wallet.balancePaisa)}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-300">
+                    Available balance · {wallet.heldPaisa > 0 ? `${formatPkr(wallet.heldPaisa)} held pending payout` : "Zero funds on hold"}
                   </p>
                 </div>
-                <Badge variant="info">{data.storageMode === "mongodb" ? "MongoDB" : "Sandbox"}</Badge>
+                <Badge variant="info">{data.storageMode === "mongodb" ? "Live Atlas" : "Sandbox"}</Badge>
               </div>
 
-              <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {[
-                  { label: "Parrot Lab", sub: "4 info tiers", target: "parrot-lab" as MemberTab },
-                  { label: "Team Network", sub: "5-level display", target: "team-network" as MemberTab },
-                  { label: "Promo Centre", sub: "Check vouchers", target: "promo" as MemberTab },
-                  { label: "Free Lucky Draw", sub: `${data.giveaways.length} campaign(s)`, target: "giveaways" as MemberTab },
-                ].map((tile) => (
-                  <button
-                    key={tile.label}
-                    type="button"
-                    onClick={() => setTab(tile.target)}
-                    className="rounded-2xl border border-white/15 bg-white/10 p-3.5 text-left transition hover:bg-white/15"
-                  >
-                    <div className="text-sm font-extrabold">{tile.label}</div>
-                    <div className="text-xs text-slate-200/75">{tile.sub}</div>
-                  </button>
-                ))}
+              <div className="relative z-10 mt-6 grid grid-cols-3 gap-2.5 sm:max-w-md">
+                <button
+                  type="button"
+                  onClick={() => setTab("deposit")}
+                  className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs font-extrabold transition hover:bg-white/20"
+                >
+                  <ArrowDownLeft className="h-5 w-5 text-cyan-300" />
+                  Deposit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("withdraw")}
+                  className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs font-extrabold transition hover:bg-white/20"
+                >
+                  <ArrowUpRight className="h-5 w-5 text-pink-300" />
+                  Withdraw
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("parrot-lab")}
+                  className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs font-extrabold transition hover:bg-white/20"
+                >
+                  <Feather className="h-5 w-5 text-amber-300" />
+                  Parrot Lab
+                </button>
               </div>
             </section>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
-                ["Account status", profile?.status || "active"],
-                ["Referral code", profile?.referralCode || "—"],
-                ["Support tickets", String(data.tickets.length)],
-                ["Open giveaways", String(data.giveaways.filter((g) => !g.drawnAt).length)],
-              ].map(([k, v]) => (
-                <div key={k} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
-                  <div className="text-xs font-medium text-[var(--gray)]">{k}</div>
-                  <div className="mt-1 text-lg font-extrabold capitalize">{v}</div>
+                ["Available Balance", formatPkr(wallet.balancePaisa)],
+                ["Pending Hold", formatPkr(wallet.heldPaisa)],
+                ["Approved Deposits", formatPkr(wallet.totalDepositedPaisa)],
+                ["Total Withdrawn", formatPkr(wallet.totalWithdrawnPaisa)],
+              ].map(([l, v]) => (
+                <div key={l} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+                  <div className="text-lg font-extrabold tabular-nums">{v}</div>
+                  <div className="text-xs text-[var(--gray)]">{l}</div>
                 </div>
               ))}
             </div>
 
-            <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-              <div className="mb-3 flex items-center gap-2">
-                <Bell className="h-4 w-4 text-[var(--primary)]" />
-                <h2 className="text-base font-extrabold">Official Announcements</h2>
-              </div>
-              <div className="flex flex-col gap-3">
-                {data.announcements.map((a) => (
-                  <div
-                    key={a.id}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--light)] p-3.5"
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="text-base font-extrabold">Recent activity</h2>
+                  <button
+                    type="button"
+                    onClick={() => setTab("history")}
+                    className="text-xs font-bold text-[var(--primary)]"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-extrabold">{a.title}</span>
-                      {a.pinned && <Badge variant="info">Pinned</Badge>}
+                    View all →
+                  </button>
+                </div>
+                {data.ledger.length === 0 ? (
+                  <p className="text-xs text-[var(--gray)]">
+                    No ledger transactions yet. Submit a deposit or redeem a promo code to begin.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-[var(--border)] text-xs">
+                    {data.ledger.slice(0, 5).map((e) => (
+                      <li key={e.id} className="flex items-center justify-between gap-2 py-2.5">
+                        <div>
+                          <div className="font-bold">{e.description}</div>
+                          <div className="text-[var(--gray)]">
+                            {new Date(e.createdAt).toLocaleString("en-GB")}
+                          </div>
+                        </div>
+                        <span
+                          className={`font-extrabold tabular-nums ${
+                            e.amountPaisa >= 0 ? "text-[var(--ok-t)]" : "text-[var(--bad-t)]"
+                          }`}
+                        >
+                          {e.amountPaisa >= 0 ? "+" : ""}
+                          {formatPkr(e.amountPaisa)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <h2 className="mb-3 flex items-center gap-2 text-base font-extrabold">
+                  <Bell className="h-4 w-4 text-[var(--primary)]" /> Announcements
+                </h2>
+                <div className="flex flex-col gap-3">
+                  {data.announcements.map((a) => (
+                    <div key={a.id} className="rounded-xl bg-[var(--light)] p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <b className="text-xs font-extrabold">{a.title}</b>
+                        {a.pinned && <Badge variant="info">Pinned</Badge>}
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[var(--gray)]">{a.body}</p>
                     </div>
-                    <p className="mt-1 text-sm text-[var(--gray)]">{a.body}</p>
-                  </div>
-                ))}
+                  ))}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
+        {tab === "wallets" && (
+          <div className="animate-rise flex flex-col gap-5">
+            <h1 className="text-2xl font-extrabold">All Wallets</h1>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="rounded-2xl bg-gradient-to-br from-[#4361ee] to-[#3f37c9] p-5 text-white shadow-md">
+                <div className="text-xs font-bold uppercase opacity-80">Primary PKR Wallet</div>
+                <div className="mt-2 text-3xl font-extrabold tabular-nums">{formatPkr(wallet.balancePaisa)}</div>
+                <div className="mt-2 text-xs opacity-85">Ready for verified withdrawals</div>
               </div>
-            </section>
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <div className="text-xs font-bold text-[var(--gray)]">Held (Pending Payout)</div>
+                <div className="mt-2 text-2xl font-extrabold tabular-nums">{formatPkr(wallet.heldPaisa)}</div>
+                <div className="mt-2 text-xs text-[var(--gray)]">Automatically locked during withdrawal review</div>
+              </div>
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <div className="text-xs font-bold text-[var(--gray)]">Lifetime Approved Deposits</div>
+                <div className="mt-2 text-2xl font-extrabold tabular-nums">{formatPkr(wallet.totalDepositedPaisa)}</div>
+                <div className="mt-2 text-xs text-[var(--gray)]">Net of {data.settings.depositFeePct}% platform fee</div>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setTab("deposit")}
+                className="rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-bold text-[var(--on-primary)]"
+              >
+                + Deposit Funds
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("withdraw")}
+                className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-2 text-xs font-bold"
+              >
+                Request Withdrawal
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === "deposit" && (
+          <div className="animate-rise flex flex-col gap-5">
+            <div>
+              <h1 className="text-2xl font-extrabold">Deposit funds</h1>
+              <p className="text-sm text-[var(--gray)]">
+                Submit your transfer details and upload the transaction receipt for admin verification.
+              </p>
+            </div>
+
+            {!data.cloudinaryConfigured && data.storageMode === "mongodb" && (
+              <div className="rounded-xl bg-[var(--wait-bg)] p-3.5 text-xs font-semibold text-[var(--wait-t)]">
+                Private Cloudinary upload storage is not configured in environment.
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.1fr_1fr]">
+              <form
+                onSubmit={handleDepositSubmit}
+                className="flex flex-col gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold">Bank / Wallet *</label>
+                    <select
+                      value={depBank}
+                      onChange={(e) => setDepBank(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+                    >
+                      {data.banks.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold">Sender Account Title *</label>
+                    <input
+                      required
+                      value={depAccName}
+                      onChange={(e) => setDepAccName(e.target.value)}
+                      placeholder="Account holder name"
+                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold">Account / Mobile No *</label>
+                    <input
+                      required
+                      value={depAccNum}
+                      onChange={(e) => setDepAccNum(e.target.value)}
+                      placeholder="IBAN or 03xx..."
+                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold">Transaction ID (TID) *</label>
+                    <input
+                      required
+                      value={depTxRef}
+                      onChange={(e) => setDepTxRef(e.target.value)}
+                      placeholder="e.g. TX908412"
+                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm uppercase"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold">Amount (PKR) *</label>
+                  <input
+                    required
+                    type="number"
+                    min={data.settings.minDepositPkr}
+                    max={data.settings.maxDepositPkr}
+                    value={depAmt}
+                    onChange={(e) => setDepAmt(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold tabular-nums"
+                  />
+                  <div className="mt-1 flex justify-between text-[11px] text-[var(--gray)]">
+                    <span>
+                      Limits: PKR {data.settings.minDepositPkr.toLocaleString()} –{" "}
+                      {data.settings.maxDepositPkr.toLocaleString()}
+                    </span>
+                    <span>
+                      Fee ({data.settings.depositFeePct}%): PKR {estDepFee} → Net{" "}
+                      <b>PKR {estDepNet.toLocaleString()}</b>
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold">
+                    Transaction Receipt Image * (JPG, PNG, WebP, max 5 MB)
+                  </label>
+                  <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border)] bg-[var(--light)] p-5 text-center transition hover:border-[var(--primary)]">
+                    <Upload className="h-6 w-6 text-[var(--primary)]" />
+                    <span className="text-xs font-bold">
+                      {receiptFile ? receiptFile.name : "Click to upload payment receipt"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => onSelectReceipt(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                  {receiptPreview && (
+                    <div className="mt-2 overflow-hidden rounded-xl border border-[var(--border)]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={receiptPreview} alt="Receipt preview" className="max-h-44 w-full object-contain" />
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={depSubmitting}
+                  className="h-11 rounded-xl bg-[var(--primary)] text-sm font-bold text-[var(--on-primary)] disabled:opacity-60"
+                >
+                  {depSubmitting ? "Uploading Receipt & Submitting..." : "Submit Deposit Request"}
+                </button>
+              </form>
+
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <h2 className="mb-3 text-base font-extrabold">Your Recent Deposits</h2>
+                {data.deposits.length === 0 ? (
+                  <p className="text-xs text-[var(--gray)]">No deposits submitted yet.</p>
+                ) : (
+                  <div className="divide-y divide-[var(--border)] text-xs">
+                    {data.deposits.slice(0, 8).map((d) => (
+                      <div key={d.id} className="flex items-center justify-between gap-2 py-3">
+                        <div>
+                          <div className="font-extrabold">
+                            {formatPkr(d.netPaisa)}{" "}
+                            <span className="font-normal text-[var(--gray)]">({d.bankName})</span>
+                          </div>
+                          <div className="text-[var(--gray)]">
+                            {d.txRef} · {new Date(d.createdAt).toLocaleDateString("en-GB")}
+                          </div>
+                          {d.note && <div className="text-[11px] text-[var(--gray)]">Note: {d.note}</div>}
+                        </div>
+                        <Badge
+                          variant={
+                            d.status === "approved" ? "ok" : d.status === "rejected" ? "bad" : "wait"
+                          }
+                        >
+                          {d.status}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+
+        {tab === "withdraw" && (
+          <div className="animate-rise flex flex-col gap-5">
+            <div>
+              <h1 className="text-2xl font-extrabold">Withdraw funds</h1>
+              <p className="text-sm text-[var(--gray)]">
+                Available: <b>{formatPkr(wallet.balancePaisa)}</b> · Minimum:{" "}
+                <b>PKR {data.settings.minWithdrawPkr.toLocaleString()}</b>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.1fr_1fr]">
+              <form
+                onSubmit={handleWithdrawSubmit}
+                className="flex flex-col gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+              >
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold">Destination Bank / Wallet *</label>
+                  <select
+                    value={wdBank}
+                    onChange={(e) => setWdBank(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+                  >
+                    {data.banks.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold">Recipient Account Name *</label>
+                  <input
+                    required
+                    value={wdAccName}
+                    onChange={(e) => setWdAccName(e.target.value)}
+                    placeholder="Account holder name"
+                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold">Account / IBAN / Mobile No *</label>
+                  <input
+                    required
+                    value={wdAccNum}
+                    onChange={(e) => setWdAccNum(e.target.value)}
+                    placeholder="Account number or IBAN"
+                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold">Amount (PKR) *</label>
+                  <input
+                    required
+                    type="number"
+                    min={data.settings.minWithdrawPkr}
+                    value={wdAmt}
+                    onChange={(e) => setWdAmt(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold tabular-nums"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={wdSubmitting}
+                  className="h-11 rounded-xl bg-[var(--primary)] text-sm font-bold text-[var(--on-primary)] disabled:opacity-60"
+                >
+                  {wdSubmitting ? "Placing Hold & Requesting..." : "Request Withdrawal"}
+                </button>
+              </form>
+
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <h2 className="mb-3 text-base font-extrabold">Recent Withdrawals</h2>
+                {data.withdrawals.length === 0 ? (
+                  <p className="text-xs text-[var(--gray)]">No withdrawal requests submitted yet.</p>
+                ) : (
+                  <div className="divide-y divide-[var(--border)] text-xs">
+                    {data.withdrawals.slice(0, 8).map((w) => (
+                      <div key={w.id} className="flex items-center justify-between gap-2 py-3">
+                        <div>
+                          <div className="font-extrabold">
+                            {formatPkr(w.amountPaisa)}{" "}
+                            <span className="font-normal text-[var(--gray)]">({w.bankName})</span>
+                          </div>
+                          <div className="text-[var(--gray)]">
+                            {w.accountNumber} · {new Date(w.createdAt).toLocaleDateString("en-GB")}
+                          </div>
+                          {w.payoutRef && (
+                            <div className="text-[11px] font-bold text-[var(--ok-t)]">
+                              Payout Ref: {w.payoutRef}
+                            </div>
+                          )}
+                          {w.note && <div className="text-[11px] text-[var(--gray)]">Note: {w.note}</div>}
+                        </div>
+                        <Badge
+                          variant={
+                            w.status === "approved" ? "ok" : w.status === "rejected" ? "bad" : "wait"
+                          }
+                        >
+                          {w.status}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+
+        {tab === "history" && (
+          <div className="animate-rise flex flex-col gap-5">
+            <h1 className="text-2xl font-extrabold">Transaction History</h1>
+            <div className="flex flex-wrap gap-2">
+              {[
+                ["", "All"],
+                ["deposit", "Deposits"],
+                ["withdrawal", "Withdrawals"],
+                ["promo", "Promos"],
+                ["adjustment", "Adjustments"],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setHistFilter(id)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
+                    histFilter === id
+                      ? "bg-[var(--primary)] text-[var(--on-primary)]"
+                      : "border border-[var(--border)] bg-[var(--card)] text-[var(--gray)]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              <input
+                value={histQuery}
+                onChange={(e) => setHistQuery(e.target.value)}
+                placeholder="Search reference or note..."
+                className="ml-auto h-9 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-xs"
+              />
+            </div>
+
+            <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[var(--light)] font-extrabold uppercase text-[var(--gray)]">
+                  <tr>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Type</th>
+                    <th className="px-4 py-3">Description</th>
+                    <th className="px-4 py-3 text-right">Amount</th>
+                    <th className="px-4 py-3 text-right">Balance After</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ledgerFiltered.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-[var(--gray)]">
+                        No ledger records found.
+                      </td>
+                    </tr>
+                  ) : (
+                    ledgerFiltered.map((e) => (
+                      <tr key={e.id} className="border-t border-[var(--border)]">
+                        <td className="px-4 py-3 text-[var(--gray)]">
+                          {new Date(e.createdAt).toLocaleString("en-GB")}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge variant={e.amountPaisa >= 0 ? "ok" : "wait"}>{e.kind}</Badge>
+                        </td>
+                        <td className="px-4 py-3 font-semibold">{e.description}</td>
+                        <td
+                          className={`px-4 py-3 text-right font-extrabold tabular-nums ${
+                            e.amountPaisa >= 0 ? "text-[var(--ok-t)]" : "text-[var(--bad-t)]"
+                          }`}
+                        >
+                          {e.amountPaisa >= 0 ? "+" : ""}
+                          {formatPkr(e.amountPaisa)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold tabular-nums">
+                          {formatPkr(e.balanceAfterPaisa)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {tab === "report" && (
+          <div className="animate-rise flex flex-col gap-5">
+            <h1 className="text-2xl font-extrabold">Wallet Report</h1>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                ["Approved Deposits", formatPkr(wallet.totalDepositedPaisa)],
+                ["Settled Withdrawals", formatPkr(wallet.totalWithdrawnPaisa)],
+                ["Pending Hold", formatPkr(wallet.heldPaisa)],
+                ["Promos & Adjustments", formatPkr(promoSumPaisa)],
+              ].map(([l, v]) => (
+                <div key={l} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+                  <div className="text-lg font-extrabold tabular-nums">{v}</div>
+                  <div className="text-xs text-[var(--gray)]">{l}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+              <OutcomeStack
+                label="Totals by status"
+                segments={[
+                  {
+                    label: "Approved Dep",
+                    value: data.deposits.filter((d) => d.status === "approved").length,
+                    color: "#12a97d",
+                  },
+                  {
+                    label: "Pending",
+                    value:
+                      data.deposits.filter((d) => d.status === "pending").length +
+                      data.withdrawals.filter((w) => w.status === "pending").length,
+                    color: "#e8a317",
+                  },
+                  {
+                    label: "Rejected",
+                    value:
+                      data.deposits.filter((d) => d.status === "rejected").length +
+                      data.withdrawals.filter((w) => w.status === "rejected").length,
+                    color: "#e5384f",
+                  },
+                ]}
+              />
+            </div>
+          </div>
+        )}
+
+        {tab === "summary" && (
+          <div className="animate-rise flex flex-col gap-5">
+            <h1 className="text-2xl font-extrabold">Account Summary</h1>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <h2 className="mb-3 flex items-center gap-2 text-base font-extrabold">
+                  <CreditCard className="h-4 w-4 text-[var(--primary)]" /> Member Identity
+                </h2>
+                <dl className="grid grid-cols-2 gap-y-2.5 text-xs">
+                  <dt className="text-[var(--gray)]">Full Name</dt>
+                  <dd className="text-right font-bold">{profile?.name || data.user.name}</dd>
+                  <dt className="text-[var(--gray)]">Username</dt>
+                  <dd className="text-right font-bold">@{data.user.username}</dd>
+                  <dt className="text-[var(--gray)]">Email</dt>
+                  <dd className="text-right font-bold">{data.user.email}</dd>
+                  <dt className="text-[var(--gray)]">Invite Code</dt>
+                  <dd className="text-right font-extrabold text-[var(--primary)]">{data.referralCode}</dd>
+                  <dt className="text-[var(--gray)]">Direct Invites</dt>
+                  <dd className="text-right font-bold">{data.referrals.length}</dd>
+                </dl>
+              </section>
+
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <h2 className="mb-3 text-base font-extrabold">Request Breakdown</h2>
+                <dl className="grid grid-cols-2 gap-y-2.5 text-xs">
+                  <dt className="text-[var(--gray)]">Deposit Requests</dt>
+                  <dd className="text-right font-bold">{data.deposits.length}</dd>
+                  <dt className="text-[var(--gray)]">Withdrawal Requests</dt>
+                  <dd className="text-right font-bold">{data.withdrawals.length}</dd>
+                  <dt className="text-[var(--gray)]">Support Tickets</dt>
+                  <dd className="text-right font-bold">{data.tickets.length}</dd>
+                  <dt className="text-[var(--gray)]">Open Giveaways Entered</dt>
+                  <dd className="text-right font-bold">
+                    {data.giveaways.filter((g) => g.entered).length}
+                  </dd>
+                </dl>
+              </section>
+            </div>
           </div>
         )}
 
         {tab === "parrot-lab" && <ParrotLabView concepts={data.parrotConcepts} />}
-        {tab === "team-network" && <TeamNetworkView levels={data.networkLevels} />}
+        {tab === "team-network" && (
+          <TeamNetworkView
+            levels={data.networkLevels}
+            referralCode={data.referralCode}
+            referrals={data.referrals}
+          />
+        )}
 
         {tab === "promo" && (
-          <section className="mx-auto max-w-xl rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6">
-            <h1 className="text-xl font-extrabold">Promo Code Centre</h1>
-            <p className="mt-1 text-sm text-[var(--gray)]">
-              Validate promo code eligibility against server rules (preview only; no cash payout).
-            </p>
-            <form onSubmit={handlePromoCheck} className="mt-4 flex gap-2">
+          <div className="animate-rise mx-auto flex max-w-xl flex-col gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6">
+            <div>
+              <h1 className="text-xl font-extrabold">Promo Centre</h1>
+              <p className="text-xs text-[var(--gray)]">
+                Validate promo eligibility or redeem a fixed wallet voucher credit.
+              </p>
+            </div>
+            <form onSubmit={handlePromoCheck} className="flex flex-wrap gap-2">
               <input
+                required
                 value={promoCode}
                 onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                placeholder="e.g. WELCOME100"
-                className="h-11 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm uppercase outline-none focus:border-[var(--primary)]"
+                placeholder="Enter promo code (e.g. WELCOME100)"
+                className="h-11 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm uppercase"
               />
               <button
                 type="submit"
-                className="h-11 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
+                className="h-11 rounded-xl border border-[var(--border)] bg-[var(--light)] px-4 text-sm font-bold"
               >
                 Check
+              </button>
+              <button
+                type="button"
+                onClick={handlePromoRedeem}
+                className="h-11 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
+              >
+                Redeem Credit
               </button>
             </form>
             {promoResult && (
               <div
-                className={`mt-4 rounded-xl p-3.5 text-sm font-semibold ${
+                className={`rounded-xl p-3.5 text-sm font-semibold ${
                   promoResult.ok
                     ? "bg-[var(--ok-bg)] text-[var(--ok-t)]"
                     : "bg-[var(--bad-bg)] text-[var(--bad-t)]"
@@ -425,231 +1259,184 @@ export function MemberConsole() {
                 {promoResult.message}
               </div>
             )}
-          </section>
+          </div>
         )}
 
         {tab === "giveaways" && (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {data.giveaways.map((g) => (
-              <article
-                key={g.id}
-                className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="text-lg font-extrabold">{g.title}</h2>
-                    <p className="text-sm text-[var(--gray)]">{g.prize}</p>
+          <div className="animate-rise flex flex-col gap-5">
+            <div>
+              <h1 className="text-2xl font-extrabold">Free Lucky Draw</h1>
+              <p className="text-sm text-[var(--gray)]">
+                Zero entry fee. No purchase or deposit is ever required.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {data.giveaways.map((g) => (
+                <div
+                  key={g.id}
+                  className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-extrabold">{g.title}</h2>
+                      <div className="text-xs text-[var(--gray)]">Prize: {g.prize}</div>
+                    </div>
+                    <Badge variant={g.drawnAt ? "ok" : "info"}>
+                      {g.drawnAt ? "Drawn" : "Free entry"}
+                    </Badge>
                   </div>
-                  <Badge variant={g.drawnAt ? "ok" : "info"}>{g.drawnAt ? "Drawn" : "Free Entry"}</Badge>
-                </div>
-                <div className="text-xs text-[var(--gray)]">
-                  Entries: <b>{g.entriesCount}</b> · Winners: <b>{g.winnersCount}</b>
-                </div>
-                {g.drawnAt ? (
-                  <div className="rounded-xl bg-[var(--ok-bg)] p-3 text-xs font-bold text-[var(--ok-t)]">
-                    Winners: {g.winnerNames.join(", ")}
+                  <div className="text-xs text-[var(--gray)]">
+                    Entrants: <b>{g.entriesCount}</b> · Closes{" "}
+                    {new Date(g.closesAt).toLocaleDateString("en-GB")}
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={g.entered}
-                    onClick={() => handleEnterGiveaway(g.id)}
-                    className="mt-auto h-10 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] disabled:opacity-50"
-                  >
-                    {g.entered ? "Already Entered" : "Enter Free Giveaway"}
-                  </button>
-                )}
-              </article>
-            ))}
+                  {g.winnerNames.length > 0 && (
+                    <div className="rounded-xl bg-[var(--ok-bg)] p-3 text-xs font-bold text-[var(--ok-t)]">
+                      Winner(s): {g.winnerNames.join(", ")}
+                    </div>
+                  )}
+                  {!g.drawnAt && (
+                    <button
+                      type="button"
+                      disabled={g.entered}
+                      onClick={() => handleEnterGiveaway(g.id)}
+                      className="h-10 rounded-xl bg-[var(--primary)] text-xs font-bold text-[var(--on-primary)] disabled:opacity-50"
+                    >
+                      {g.entered ? "Entered ✓" : "Enter Free Giveaway"}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
         {tab === "support" && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-              <h1 className="text-lg font-extrabold">Open Support Ticket</h1>
-              <form onSubmit={handleCreateTicket} className="mt-4 flex flex-col gap-3">
-                <input
-                  required
-                  value={ticketSubject}
-                  onChange={(e) => setTicketSubject(e.target.value)}
-                  placeholder="Subject"
-                  className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm outline-none focus:border-[var(--primary)]"
-                />
-                <textarea
-                  required
-                  rows={4}
-                  value={ticketMessage}
-                  onChange={(e) => setTicketMessage(e.target.value)}
-                  placeholder="Describe your question..."
-                  className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm outline-none focus:border-[var(--primary)]"
-                />
-                <button
-                  type="submit"
-                  disabled={submittingTicket}
-                  className="h-10 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] disabled:opacity-60"
-                >
-                  {submittingTicket ? "Submitting..." : "Submit Ticket"}
-                </button>
-              </form>
-            </section>
-
-            <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-              <h2 className="text-lg font-extrabold">Your Tickets</h2>
-              <div className="mt-3 flex flex-col gap-3">
-                {data.tickets.length === 0 ? (
-                  <p className="text-sm text-[var(--gray)]">No support tickets yet.</p>
-                ) : (
-                  data.tickets.map((t) => (
-                    <div key={t.id} className="rounded-xl border border-[var(--border)] bg-[var(--light)] p-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold">{t.subject}</span>
-                        <Badge variant={t.status === "resolved" ? "ok" : "wait"}>{t.status}</Badge>
-                      </div>
-                      <p className="mt-1 text-xs text-[var(--gray)]">
-                        {t.messages[t.messages.length - 1]?.text}
-                      </p>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-          </div>
-        )}
-
-        {tab === "profile" && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div className="animate-rise grid grid-cols-1 gap-5 lg:grid-cols-[1fr_1.2fr]">
             <form
-              onSubmit={handleProfileSave}
+              onSubmit={handleCreateTicket}
               className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
             >
-              <h1 className="text-lg font-extrabold">Account Profile</h1>
-              <div>
-                <label className="mb-1 block text-xs font-bold">Full name</label>
-                <input
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-bold">Mobile number</label>
-                <input
-                  value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
-                />
-              </div>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="submit"
-                  className="h-10 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
-                >
-                  Save Profile
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  className="h-10 rounded-xl border border-[var(--border)] px-4 text-sm font-bold"
-                >
-                  Theme: {theme}
-                </button>
-              </div>
+              <h1 className="text-lg font-extrabold">Open a support ticket</h1>
+              <input
+                required
+                minLength={4}
+                value={ticketSubject}
+                onChange={(e) => setTicketSubject(e.target.value)}
+                placeholder="Subject (e.g. Deposit reference verification)"
+                className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+              />
+              <textarea
+                required
+                minLength={8}
+                rows={4}
+                value={ticketMessage}
+                onChange={(e) => setTicketMessage(e.target.value)}
+                placeholder="Describe your question..."
+                className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={submittingTicket}
+                className="h-10 rounded-xl bg-[var(--primary)] text-sm font-bold text-[var(--on-primary)]"
+              >
+                {submittingTicket ? "Submitting..." : "Send Support Request"}
+              </button>
             </form>
 
-            <div className="flex flex-col gap-5">
-              <form
-                onSubmit={handlePasswordSave}
-                className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
-              >
-                <h2 className="flex items-center gap-2 text-base font-extrabold">
-                  <KeyRound className="h-4 w-4 text-[var(--primary)]" /> Change Password
-                </h2>
-                <input
-                  required
-                  type="password"
-                  value={curPw}
-                  onChange={(e) => setCurPw(e.target.value)}
-                  placeholder="Current password"
-                  className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
-                />
-                <input
-                  required
-                  type="password"
-                  minLength={8}
-                  value={newPw}
-                  onChange={(e) => setNewPw(e.target.value)}
-                  placeholder="New password (8+ chars)"
-                  className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
-                />
-                <button
-                  type="submit"
-                  className="h-10 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
-                >
-                  Update Password
-                </button>
-              </form>
-
-              <section className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-                <h2 className="flex items-center gap-2 text-base font-extrabold">
-                  <CheckCircle2 className="h-4 w-4 text-[var(--primary)]" /> Server-Hashed OTP Verification
-                </h2>
-                <p className="text-xs text-[var(--gray)]">
-                  Generates a cryptographically random 6-digit challenge hashed with HMAC-SHA256
-                  (10-minute TTL, max 5 attempts).
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={handleRequestOtp}
-                    className="h-9 rounded-xl border border-[var(--border)] bg-[var(--light)] px-3.5 text-xs font-bold"
-                  >
-                    Request OTP
-                  </button>
-                  {otpDevHint && <span className="self-center text-xs font-bold text-[var(--primary)]">{otpDevHint}</span>}
+            <section className="flex flex-col gap-3">
+              {data.tickets.map((t) => (
+                <div key={t.id} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <b className="text-sm">{t.subject}</b>
+                    <Badge variant={t.status === "resolved" ? "ok" : "wait"}>{t.status}</Badge>
+                  </div>
+                  <div className="mt-3 flex flex-col gap-2">
+                    {t.messages.map((m, i) => (
+                      <div
+                        key={i}
+                        className={`rounded-xl p-2.5 text-xs ${
+                          m.from === "a" ? "bg-[var(--tint)]" : "bg-[var(--light)]"
+                        }`}
+                      >
+                        <div className="font-bold">{m.from === "a" ? m.by || "Support Team" : "You"}</div>
+                        <p className="mt-0.5">{m.text}</p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <form onSubmit={handleVerifyOtp} className="flex gap-2">
-                  <input
-                    maxLength={6}
-                    value={otpInput}
-                    onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
-                    placeholder="Enter 6-digit code"
-                    className="h-10 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    className="h-10 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
-                  >
-                    Verify
-                  </button>
-                </form>
-              </section>
-            </div>
+              ))}
+            </section>
           </div>
         )}
 
-        {tab === "wallets" && (
-          <section className="mx-auto max-w-2xl rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6">
-            <div className="flex items-center gap-3">
-              <div className="grid h-11 w-11 place-items-center rounded-xl bg-[var(--wait-bg)] text-[var(--wait-t)]">
-                <Lock className="h-5 w-5" />
+        {tab === "settings" && (
+          <div className="animate-rise grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <form
+              onSubmit={handleSaveProfile}
+              className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+            >
+              <h2 className="text-base font-extrabold">Profile Details</h2>
+              <input
+                required
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                placeholder="Full name"
+                className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+              />
+              <input
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                placeholder="Phone"
+                className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+              />
+              <div className="flex items-center justify-between rounded-xl bg-[var(--light)] p-3 text-xs">
+                <span>Theme ({theme})</span>
+                <button type="button" onClick={toggleTheme} className="font-bold text-[var(--primary)]">
+                  Switch theme
+                </button>
               </div>
-              <div>
-                <h1 className="text-xl font-extrabold">Wallet, Deposit &amp; Withdrawal Gate</h1>
-                <p className="text-xs text-[var(--gray)]">Phase 5 Financial Modules Disabled</p>
-              </div>
-            </div>
-            <p className="mt-4 text-sm leading-relaxed text-[var(--gray)]">
-              Real-money deposits, withdrawals, fixed daily yields, and multi-level referral payouts
-              are disabled in this codebase pending business-model verification and regulatory
-              clearance.
-            </p>
-          </section>
+              <button
+                type="submit"
+                className="h-10 rounded-xl bg-[var(--primary)] text-sm font-bold text-[var(--on-primary)]"
+              >
+                Save Profile
+              </button>
+            </form>
+
+            <form
+              onSubmit={handleChangePassword}
+              className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+            >
+              <h2 className="text-base font-extrabold">Change Password</h2>
+              <input
+                required
+                type="password"
+                value={curPw}
+                onChange={(e) => setCurPw(e.target.value)}
+                placeholder="Current password"
+                className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+              />
+              <input
+                required
+                type="password"
+                minLength={8}
+                value={newPw}
+                onChange={(e) => setNewPw(e.target.value)}
+                placeholder="New password (8+ chars)"
+                className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+              />
+              <button
+                type="submit"
+                className="h-10 rounded-xl bg-[var(--primary)] text-sm font-bold text-[var(--on-primary)]"
+              >
+                Update Password
+              </button>
+            </form>
+          </div>
         )}
 
         {tab === "help" && (
-          <section className="mx-auto max-w-3xl rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6">
+          <section className="animate-rise mx-auto max-w-3xl rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6">
             <h1 className="text-xl font-extrabold">Frequently Asked Questions</h1>
             <div className="mt-4 divide-y divide-[var(--border)]">
               {data.faq.map((item) => (
@@ -662,6 +1449,45 @@ export function MemberConsole() {
           </section>
         )}
       </main>
+
+      {/* Mobile bottom tab bar matching obsidrax_premium_dashboard.html */}
+      <nav
+        aria-label="Mobile quick tabs"
+        className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-[var(--border)] bg-[var(--card)]/95 backdrop-blur-md lg:hidden"
+      >
+        {(
+          [
+            { id: "dashboard", label: "Home", icon: Home },
+            { id: "wallets", label: "Wallets", icon: Wallet },
+            { id: "parrot-lab", label: "Parrot", icon: Feather },
+            { id: "history", label: "History", icon: Clock },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold ${
+                active ? "text-[var(--primary)]" : "text-[var(--gray)]"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          className="flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold text-[var(--gray)]"
+        >
+          <LayoutGrid className="h-4 w-4" />
+          <span>More</span>
+        </button>
+      </nav>
     </div>
   );
 }

@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f6f7fb;
+  --card: #ffffff;
+  --light: #f1f3f9;
+  --border: #e1e5e9;
+  --text: #2b2d42;
+  --gray: #6c757d;
+  --primary: #4361ee;
+  --primary-2: #3a56d4;
+  --info: #4cc9f0;
+  --tint: rgba(67, 97, 238, 0.1);
+  --on-primary: #ffffff;
+  --ok-t: #0a7a5c;
+  --ok-bg: rgba(10, 122, 92, 0.12);
+  --wait-t: #8a4b00;
+  --wait-bg: rgba(232, 163, 23, 0.2);
+  --bad-t: #b5122a;
+  --bad-bg: rgba(239, 35, 60, 0.12);
+  --info-t: #3a56d4;
+  --info-bg: rgba(67, 97, 238, 0.12);
+  color-scheme: light;
+}
+
+html.dark {
+  --bg: #0b1322;
+  --card: #121c30;
+  --light: #18253d;
+  --border: #253858;
+  --text: #edf4ff;
+  --gray: #9fb0c9;
+  --primary: #4cc9f0;
+  --primary-2: #3aa8d8;
+  --info: #4cc9f0;
+  --tint: rgba(76, 201, 240, 0.15);
+  --on-primary: #09131d;
+  --ok-t: #3ddbb0;
+  --ok-bg: rgba(61, 219, 176, 0.15);
+  --wait-t: #ffc15e;
+  --wait-bg: rgba(253, 203, 110, 0.16);
+  --bad-t: #ff8f80;
+  --bad-bg: rgba(225, 112, 85, 0.18);
+  --info-t: #4cc9f0;
+  --info-bg: rgba(76, 201, 240, 0.16);
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-manrope), "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

@@ -35,7 +35,7 @@ function LoginForm() {
       const res = await signIn("credentials", {
         identifier: identifier.trim(),
         password,
-        totpCode: totpCode.trim() || undefined,
+        totpCode: totpCode.trim(),
         redirect: false,
       });
 

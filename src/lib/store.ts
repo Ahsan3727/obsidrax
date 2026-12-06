@@ -582,19 +582,21 @@ async function ensureMongoBootstrap() {
   const adminCount = await User.countDocuments({ role: { $in: ["owner", "finance", "support"] } });
   if (adminCount === 0 && env.ADMIN_EMAIL && env.ADMIN_PASSWORD) {
     const hash = await hashPassword(env.ADMIN_PASSWORD);
+    const adminUser =
+      env.ADMIN_USERNAME?.trim().toLowerCase().replace(/[^a-z0-9_]/g, "") || "owner_admin";
     await User.create({
       _id: "A-1",
       name: "Owner Admin",
-      username: "owner_admin",
+      username: adminUser,
       email: env.ADMIN_EMAIL.toLowerCase(),
       phone: "+92 300 0000001",
       passwordHash: hash,
       role: "owner",
       status: "active",
       referralCode: "OBXOWNER",
-      mustChangePassword: true,
+      mustChangePassword: false,
       totpEnabled: false,
-      note: "Bootstrapped from environment variables; rotate password immediately.",
+      note: "Primary owner account",
     });
     await Models.AuditLog().create({
       _id: `L-${Date.now()}`,

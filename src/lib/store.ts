@@ -605,18 +605,6 @@ async function ensureMongoBootstrap() {
       target: "A-1",
       detail: env.ADMIN_EMAIL.toLowerCase(),
     });
-    const annCount = await Models.Announcement().countDocuments();
-    if (annCount === 0) {
-      await Models.Announcement().create({
-        _id: "N-1",
-        title: "OBSIDRAX Platform Ready — Wallet, Receipt Review & Support",
-        body: "Submit verified bank transfer receipts for wallet deposits, request tracked withdrawals with atomic balance protection, and explore Parrot Lab & Team Network reference tiers.",
-        type: "info",
-        audience: "all",
-        pinned: true,
-        published: true,
-      });
-    }
   }
 
   return db;

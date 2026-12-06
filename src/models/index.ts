@@ -224,7 +224,7 @@ const PlatformSettingSchema = new Schema<PlatformSettingDoc>(
   {
     _id: { type: String, default: "default" },
     siteName: { type: String, default: "OBSIDRAX" },
-    supportEmail: { type: String, default: "support@obsidrax.example" },
+    supportEmail: { type: String, default: "support@obsidrax.com" },
     supportHours: { type: String, default: "Mon–Sat, 9am–9pm PKT" },
     maintenanceMode: { type: Boolean, default: false },
     allowRegistration: { type: Boolean, default: true },

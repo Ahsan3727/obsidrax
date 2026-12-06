@@ -110,7 +110,7 @@ function LoginForm() {
                 autoComplete="username"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="you@example.com or username"
+                placeholder="Email or username"
                 className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] pl-10 pr-3 text-sm outline-none focus:border-[var(--primary)]"
               />
             </div>
@@ -154,7 +154,7 @@ function LoginForm() {
                 maxLength={6}
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ""))}
-                placeholder="123456"
+                placeholder="6-digit code"
                 className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-center text-base font-extrabold tracking-widest outline-none focus:border-[var(--primary)]"
               />
             </div>

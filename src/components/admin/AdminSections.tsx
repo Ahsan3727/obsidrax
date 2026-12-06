@@ -1176,7 +1176,7 @@ export function AnnouncementsSection({
 
 const CANNED_REPLIES = [
   "Thanks for reaching out. We are checking this now and will update you shortly.",
-  "Please note Parrot Lab and Team Network are informational previews only.",
+  "Your deposit receipt has been reviewed. Please refresh your wallet balance.",
   "We have resolved this on our side. Let us know if you need anything else.",
 ];
 
@@ -1576,7 +1576,7 @@ export function SettingsSection({
                 minWithdrawPkr: Number(minWd),
                 depositFeePct: Number(depFee),
               },
-              "Reference limits saved."
+              "Deposit & withdrawal limits saved."
             );
           }}
           className="grid grid-cols-1 gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:grid-cols-2"
@@ -2363,7 +2363,7 @@ export function TransactionsSection({
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-[var(--border)] p-4 text-center text-xs text-[var(--gray)]">
-                  No Cloudinary receipt attached (sandbox seed record).
+                  No receipt image attached.
                 </div>
               )}
             </div>

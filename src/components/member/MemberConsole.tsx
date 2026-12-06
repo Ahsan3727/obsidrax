@@ -633,7 +633,7 @@ export function MemberConsole() {
                     Available balance · {wallet.heldPaisa > 0 ? `${formatPkr(wallet.heldPaisa)} held pending payout` : "Zero funds on hold"}
                   </p>
                 </div>
-                <Badge variant="info">{data.storageMode === "mongodb" ? "Live Atlas" : "Sandbox"}</Badge>
+                <Badge variant="ok">Active Wallet</Badge>
               </div>
 
               <div className="relative z-10 mt-6 grid grid-cols-3 gap-2.5 sm:max-w-md">
@@ -722,17 +722,21 @@ export function MemberConsole() {
                 <h2 className="mb-3 flex items-center gap-2 text-base font-extrabold">
                   <Bell className="h-4 w-4 text-[var(--primary)]" /> Announcements
                 </h2>
-                <div className="flex flex-col gap-3">
-                  {data.announcements.map((a) => (
-                    <div key={a.id} className="rounded-xl bg-[var(--light)] p-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <b className="text-xs font-extrabold">{a.title}</b>
-                        {a.pinned && <Badge variant="info">Pinned</Badge>}
+                {data.announcements.length === 0 ? (
+                  <p className="text-xs text-[var(--gray)]">No active announcements right now.</p>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {data.announcements.map((a) => (
+                      <div key={a.id} className="rounded-xl bg-[var(--light)] p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <b className="text-xs font-extrabold">{a.title}</b>
+                          {a.pinned && <Badge variant="info">Pinned</Badge>}
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--gray)]">{a.body}</p>
                       </div>
-                      <p className="mt-1 text-xs leading-relaxed text-[var(--gray)]">{a.body}</p>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </section>
             </div>
           </div>
@@ -838,7 +842,7 @@ export function MemberConsole() {
                       required
                       value={depTxRef}
                       onChange={(e) => setDepTxRef(e.target.value)}
-                      placeholder="e.g. TX908412"
+                      placeholder="Bank transaction ID"
                       className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm uppercase"
                     />
                   </div>
@@ -1231,7 +1235,7 @@ export function MemberConsole() {
                 required
                 value={promoCode}
                 onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                placeholder="Enter promo code (e.g. WELCOME100)"
+                placeholder="Enter promo code"
                 className="h-11 flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm uppercase"
               />
               <button
@@ -1270,7 +1274,12 @@ export function MemberConsole() {
                 Zero entry fee. No purchase or deposit is ever required.
               </p>
             </div>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {data.giveaways.length === 0 ? (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 text-center text-xs text-[var(--gray)]">
+                No active giveaways right now. Check back soon.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {data.giveaways.map((g) => (
                 <div
                   key={g.id}
@@ -1307,6 +1316,7 @@ export function MemberConsole() {
                 </div>
               ))}
             </div>
+            )}
           </div>
         )}
 
@@ -1322,7 +1332,7 @@ export function MemberConsole() {
                 minLength={4}
                 value={ticketSubject}
                 onChange={(e) => setTicketSubject(e.target.value)}
-                placeholder="Subject (e.g. Deposit reference verification)"
+                placeholder="Ticket subject"
                 className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
               />
               <textarea
@@ -1344,27 +1354,33 @@ export function MemberConsole() {
             </form>
 
             <section className="flex flex-col gap-3">
-              {data.tickets.map((t) => (
-                <div key={t.id} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <b className="text-sm">{t.subject}</b>
-                    <Badge variant={t.status === "resolved" ? "ok" : "wait"}>{t.status}</Badge>
-                  </div>
-                  <div className="mt-3 flex flex-col gap-2">
-                    {t.messages.map((m, i) => (
-                      <div
-                        key={i}
-                        className={`rounded-xl p-2.5 text-xs ${
-                          m.from === "a" ? "bg-[var(--tint)]" : "bg-[var(--light)]"
-                        }`}
-                      >
-                        <div className="font-bold">{m.from === "a" ? m.by || "Support Team" : "You"}</div>
-                        <p className="mt-0.5">{m.text}</p>
-                      </div>
-                    ))}
-                  </div>
+              {data.tickets.length === 0 ? (
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 text-center text-xs text-[var(--gray)]">
+                  No support tickets yet. Send a message on the left whenever you need help.
                 </div>
-              ))}
+              ) : (
+                data.tickets.map((t) => (
+                  <div key={t.id} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <b className="text-sm">{t.subject}</b>
+                      <Badge variant={t.status === "resolved" ? "ok" : "wait"}>{t.status}</Badge>
+                    </div>
+                    <div className="mt-3 flex flex-col gap-2">
+                      {t.messages.map((m, i) => (
+                        <div
+                          key={i}
+                          className={`rounded-xl p-2.5 text-xs ${
+                            m.from === "a" ? "bg-[var(--tint)]" : "bg-[var(--light)]"
+                          }`}
+                        >
+                          <div className="font-bold">{m.from === "a" ? m.by || "Support Team" : "You"}</div>
+                          <p className="mt-0.5">{m.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
             </section>
           </div>
         )}

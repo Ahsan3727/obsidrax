@@ -177,7 +177,7 @@ function SignupWizard() {
               Your wallet card fills in as you complete each step.
             </h2>
             <p className="mt-2 text-sm text-white/80">
-              Instant account activation with bcrypt security—no OTP step needed.
+              Instant account activation protected by encrypted credentials.
             </p>
           </div>
 
@@ -202,14 +202,14 @@ function SignupWizard() {
               </span>
             </div>
             <div className="mt-5 text-xl font-extrabold tracking-tight">
-              {name.trim() || "Your Full Name"}
+              {name.trim() || "Full Name"}
             </div>
             <div className="text-sm font-semibold text-cyan-200">
               @{username.trim() || "username"}
             </div>
             <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-white/20 pt-3 text-xs opacity-90">
-              <span>{email.trim() || "you@example.com"}</span>
-              <span>{phone.trim() || "+92 300 1234567"}</span>
+              <span>{email.trim() || "Email address"}</span>
+              <span>{phone.trim() || "Phone number"}</span>
             </div>
           </div>
 
@@ -259,7 +259,7 @@ function SignupWizard() {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Ali Khan"
+                    placeholder="Full name"
                     className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm outline-none focus:border-[var(--primary)]"
                   />
                 </div>
@@ -269,7 +269,7 @@ function SignupWizard() {
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ""))}
-                    placeholder="e.g. ali_khan99"
+                    placeholder="username"
                     className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm outline-none focus:border-[var(--primary)]"
                   />
                   {username.trim() && (
@@ -305,7 +305,7 @@ function SignupWizard() {
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="ali@example.com"
+                    placeholder="name@domain.com"
                     className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm outline-none focus:border-[var(--primary)]"
                   />
                 </div>
@@ -314,7 +314,7 @@ function SignupWizard() {
                   <input
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+92 300 1234567"
+                    placeholder="+92 300 0000000"
                     className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm outline-none focus:border-[var(--primary)]"
                   />
                 </div>
@@ -323,7 +323,7 @@ function SignupWizard() {
                   <input
                     value={referralCode}
                     onChange={(e) => setReferralCode(e.target.value)}
-                    placeholder="e.g. OBX101"
+                    placeholder="Optional invite code"
                     className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 text-sm uppercase outline-none focus:border-[var(--primary)]"
                   />
                 </div>
@@ -422,8 +422,7 @@ function SignupWizard() {
                     className="mt-0.5 h-4 w-4 rounded accent-[var(--primary)]"
                   />
                   <span>
-                    I understand wallet deposits and withdrawals require admin verification, and
-                    Parrot Lab &amp; Team Network are informational concept pages.
+                    I agree to the OBSIDRAX Terms of Service and account verification policies.
                   </span>
                 </label>
 
@@ -454,7 +453,7 @@ function SignupWizard() {
           <div className="mt-5 flex items-center justify-between border-t border-[var(--border)] pt-4 text-xs text-[var(--gray)]">
             <span className="inline-flex items-center gap-1">
               <CheckCircle2 className="h-3.5 w-3.5 text-[var(--ok-t)]" />
-              Direct login · No OTP required
+              Instant activation
             </span>
             <Link href="/login" className="font-bold text-[var(--primary)] hover:underline">
               Sign in instead

@@ -101,7 +101,7 @@ const NAV_GROUPS: Array<{ group: string; items: NavItem[] }> = [
     items: [{ id: "support", label: "Support tickets", perm: "support", icon: Headphones }],
   },
   {
-    group: "Reference",
+    group: "Modules",
     items: [
       { id: "parrot-lab", label: "Parrot Lab", perm: "parrot", icon: Feather },
       { id: "team-network", label: "Team Network", perm: "network", icon: Users },
@@ -127,7 +127,6 @@ export function AdminConsole({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
 
-  const [storageMode, setStorageMode] = useState<"mongodb" | "sandbox">("sandbox");
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [users, setUsers] = useState<UserDTO[]>([]);
   const [wallets, setWallets] = useState<Record<string, WalletDTO>>({});
@@ -148,7 +147,6 @@ export function AdminConsole({
       const ovRes = await fetch("/api/admin/overview", { cache: "no-store" });
       if (ovRes.ok) {
         const ov = await ovRes.json();
-        setStorageMode(ov.storageMode);
         setCounts(ov.counts || {});
         setSettings(ov.settings || null);
         setAuditLogs(ov.recentAudit || []);
@@ -297,6 +295,11 @@ export function AdminConsole({
     .sort((a, b) => (b.w?.totalDepositedPaisa ?? 0) - (a.w?.totalDepositedPaisa ?? 0))
     .slice(0, 6);
 
+  const memberJoinSpark = Array.from({ length: 6 }, (_, idx) => {
+    const end = cutoffMs + ((idx + 1) / 6) * spanMs;
+    return users.filter((u) => u.role === "member" && new Date(u.joinedAt).getTime() <= end).length;
+  });
+
   return (
     <div className="grid min-h-screen bg-[var(--bg)] text-[var(--text)] lg:grid-cols-[256px_minmax(0,1fr)]">
       {drawerOpen && (
@@ -409,9 +412,7 @@ export function AdminConsole({
           </button>
 
           <div className="ml-auto flex items-center gap-2">
-            <Badge variant={storageMode === "mongodb" ? "ok" : "info"}>
-              {storageMode === "mongodb" ? "MongoDB" : "Sandbox"}
-            </Badge>
+            <Badge variant="ok">Live</Badge>
             <ThemeToggle />
             <button
               type="button"
@@ -438,32 +439,36 @@ export function AdminConsole({
                   {
                     label: "Approved deposits",
                     val: formatPkr(counts.totalDepositedPaisa ?? 0),
-                    sp: [1, 3, 2, 5, 7, Math.max(1, Math.round((counts.totalDepositedPaisa ?? 0) / 100000))],
+                    sp: bucketDepVals,
                   },
                   {
                     label: "Settled withdrawals",
                     val: formatPkr(counts.totalWithdrawnPaisa ?? 0),
-                    sp: [1, 2, 1, 3, 2, Math.max(1, Math.round((counts.totalWithdrawnPaisa ?? 0) / 100000))],
+                    sp: bucketWdVals,
                   },
                   {
                     label: "Pending tx queue",
                     val: txPendingCount,
-                    sp: [2, 4, 3, 5, 2, txPendingCount],
+                    sp: [pendDeps, pendWds, txPendingCount],
                   },
                   {
                     label: "Active members",
                     val: counts.activeMembers ?? activeUsersCount,
-                    sp: [1, 4, 7, 10, 15, counts.activeMembers ?? activeUsersCount],
+                    sp: memberJoinSpark,
                   },
                   {
                     label: "Open tickets",
                     val: counts.openTickets ?? openTicketCount,
-                    sp: [3, 2, 4, 2, 1, counts.openTickets ?? openTicketCount],
+                    sp: [openTicketCount, pendingTicketCount, resolvedTicketCount],
                   },
                   {
                     label: "Active promos",
                     val: counts.activePromos ?? 0,
-                    sp: [1, 1, 2, 2, 3, counts.activePromos ?? 0],
+                    sp: [
+                      promos.filter((p) => p.paused).length,
+                      promos.filter((p) => !p.paused).length,
+                      promos.length,
+                    ],
                   },
                 ].map((k) => (
                   <div
@@ -581,22 +586,26 @@ export function AdminConsole({
                       </button>
                     )}
                   </div>
-                  <ul className="divide-y divide-[var(--border)] text-sm">
-                    {auditLogs.slice(0, 6).map((l) => (
-                      <li key={l.id} className="flex items-center justify-between gap-3 py-2.5">
-                        <div>
-                          <b>{l.action}</b>{" "}
-                          <span className="text-xs text-[var(--gray)]">{l.target}</span>
-                          <div className="text-xs text-[var(--gray)]">
-                            {l.actorName} · {l.detail}
+                  {auditLogs.length === 0 ? (
+                    <p className="py-4 text-xs text-[var(--gray)]">No activity recorded yet.</p>
+                  ) : (
+                    <ul className="divide-y divide-[var(--border)] text-sm">
+                      {auditLogs.slice(0, 6).map((l) => (
+                        <li key={l.id} className="flex items-center justify-between gap-3 py-2.5">
+                          <div>
+                            <b>{l.action}</b>{" "}
+                            <span className="text-xs text-[var(--gray)]">{l.target}</span>
+                            <div className="text-xs text-[var(--gray)]">
+                              {l.actorName} · {l.detail}
+                            </div>
                           </div>
-                        </div>
-                        <span className="shrink-0 text-xs text-[var(--gray)]">
-                          {new Date(l.createdAt).toLocaleDateString("en-GB")}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                          <span className="shrink-0 text-xs text-[var(--gray)]">
+                            {new Date(l.createdAt).toLocaleDateString("en-GB")}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </section>
 
                 <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
@@ -683,15 +692,18 @@ export function AdminConsole({
                   ]}
                 />
 
-                <DonutChart
-                  title="Deposits by bank"
-                  subtitle="Volume share across banking & wallet channels"
-                  slices={
-                    bankSlices.length
-                      ? bankSlices
-                      : [{ label: "No deposits yet", value: 1, color: "#6c757d" }]
-                  }
-                />
+                {bankSlices.length ? (
+                  <DonutChart
+                    title="Deposits by bank"
+                    subtitle="Volume share across banking & wallet channels"
+                    slices={bankSlices}
+                  />
+                ) : (
+                  <section className="flex flex-col justify-center rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 text-center">
+                    <h2 className="text-base font-extrabold">Deposits by bank</h2>
+                    <p className="mt-1 text-xs text-[var(--gray)]">No deposits recorded yet.</p>
+                  </section>
+                )}
 
                 <section className="flex flex-col gap-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
                   <div>
@@ -748,22 +760,30 @@ export function AdminConsole({
                       </tr>
                     </thead>
                     <tbody>
-                      {topDepositors.map(({ user, w }) => (
-                        <tr key={user.id} className="border-t border-[var(--border)]">
-                          <td className="py-2.5 pr-4 font-bold">
-                            {user.name} <span className="font-normal text-[var(--gray)]">@{user.username}</span>
-                          </td>
-                          <td className="py-2.5 pr-4 text-right font-semibold tabular-nums">
-                            {formatPkr(w?.totalDepositedPaisa ?? 0)}
-                          </td>
-                          <td className="py-2.5 pr-4 text-right tabular-nums">
-                            {formatPkr(w?.totalWithdrawnPaisa ?? 0)}
-                          </td>
-                          <td className="py-2.5 text-right font-extrabold text-[var(--primary)] tabular-nums">
-                            {formatPkr(w?.balancePaisa ?? 0)}
+                      {topDepositors.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="py-5 text-center text-[var(--gray)]">
+                            No member accounts yet.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        topDepositors.map(({ user, w }) => (
+                          <tr key={user.id} className="border-t border-[var(--border)]">
+                            <td className="py-2.5 pr-4 font-bold">
+                              {user.name} <span className="font-normal text-[var(--gray)]">@{user.username}</span>
+                            </td>
+                            <td className="py-2.5 pr-4 text-right font-semibold tabular-nums">
+                              {formatPkr(w?.totalDepositedPaisa ?? 0)}
+                            </td>
+                            <td className="py-2.5 pr-4 text-right tabular-nums">
+                              {formatPkr(w?.totalWithdrawnPaisa ?? 0)}
+                            </td>
+                            <td className="py-2.5 text-right font-extrabold text-[var(--primary)] tabular-nums">
+                              {formatPkr(w?.balancePaisa ?? 0)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>

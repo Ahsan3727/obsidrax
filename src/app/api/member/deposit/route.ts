@@ -12,6 +12,7 @@ const DepositSchema = z.object({
   accountNumber: z.string().trim().min(4, "Enter valid account / IBAN / mobile number").max(36),
   txRef: z.string().trim().min(4, "Enter bank transaction reference / TID").max(48),
   amountPkr: z.number().positive("Enter a valid PKR amount").max(10000000),
+  promoCode: z.string().trim().max(24).optional(),
   receiptPublicId: z.string().trim().min(10, "Upload a receipt screenshot before submitting").max(160),
   receiptFormat: z.enum(["png", "jpg", "jpeg", "webp"]).default("png"),
 });
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
     accountNumber: parsed.data.accountNumber,
     txRef: parsed.data.txRef,
     amountPkr: parsed.data.amountPkr,
+    promoCode: parsed.data.promoCode,
     receiptPublicId: parsed.data.receiptPublicId,
     receiptFormat: parsed.data.receiptFormat,
   });

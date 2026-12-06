@@ -8,9 +8,11 @@ const CreatePromoSchema = z.object({
   code: z.string().trim().regex(/^[A-Z0-9]{4,16}$/i, "Use 4–16 alphanumeric characters"),
   title: z.string().trim().min(3).max(60),
   type: z.enum(["fixed", "percent"]),
-  value: z.number().int().min(1).max(5000),
-  cap: z.number().int().min(0).max(5000).default(0),
-  audience: z.enum(["all", "new"]).default("all"),
+  value: z.number().int().min(1).max(10000),
+  cap: z.number().int().min(0).max(50000).default(0),
+  minDepositPkr: z.number().int().min(0).max(1000000).default(0),
+  audience: z.enum(["all", "new", "depositors"]).default("all"),
+  perUser: z.number().int().min(1).max(20).default(1),
   limit: z.number().int().min(1).max(100000),
   daysValid: z.number().int().min(1).max(365).default(30),
 });
@@ -19,10 +21,13 @@ const EditPromoSchema = z.object({
   id: z.string().min(1),
   title: z.string().trim().min(3).max(60).optional(),
   type: z.enum(["fixed", "percent"]).optional(),
-  value: z.number().int().min(1).max(5000).optional(),
-  cap: z.number().int().min(0).max(5000).optional(),
-  audience: z.enum(["all", "new"]).optional(),
+  value: z.number().int().min(1).max(10000).optional(),
+  cap: z.number().int().min(0).max(50000).optional(),
+  minDepositPkr: z.number().int().min(0).max(1000000).optional(),
+  audience: z.enum(["all", "new", "depositors"]).optional(),
+  perUser: z.number().int().min(1).max(20).optional(),
   limit: z.number().int().min(1).max(100000).optional(),
+  daysValid: z.number().int().min(1).max(365).optional(),
 });
 
 const PatchPromoSchema = z.object({
@@ -35,8 +40,11 @@ const DeletePromoSchema = z.object({ id: z.string().min(1) });
 export async function GET() {
   const auth = await requireAdmin("promo");
   if (!auth.ok) return auth.res;
-  const promos = await Store.listPromos();
-  return NextResponse.json({ promos });
+  const [promos, redemptions] = await Promise.all([
+    Store.listPromos(),
+    Store.listPromoRedemptions(),
+  ]);
+  return NextResponse.json({ promos, redemptions });
 }
 
 export async function POST(req: NextRequest) {

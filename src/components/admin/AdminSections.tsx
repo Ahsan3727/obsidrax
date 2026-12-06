@@ -9,8 +9,10 @@ import {
   KeyRound,
   Lock,
   Minus,
+  Pencil,
   Pin,
   Plus,
+  RotateCcw,
   Send,
   ShieldCheck,
   Trash2,
@@ -30,6 +32,7 @@ import type {
   LedgerEntryDTO,
   PlatformSettingsDTO,
   PromoDTO,
+  PromoRedemptionDTO,
   SupportTicketDTO,
   UserDTO,
   WalletDTO,
@@ -568,10 +571,12 @@ export function UsersSection({
 
 export function PromosSection({
   promos,
+  redemptions = [],
   users,
   onRefresh,
 }: {
   promos: PromoDTO[];
+  redemptions?: PromoRedemptionDTO[];
   users: UserDTO[];
   onRefresh: () => void;
 }) {
@@ -581,10 +586,25 @@ export function PromosSection({
   const [type, setType] = useState<"fixed" | "percent">("fixed");
   const [value, setValue] = useState(100);
   const [cap, setCap] = useState(500);
+  const [minDepositPkr, setMinDepositPkr] = useState(0);
+  const [audience, setAudience] = useState<"all" | "new" | "depositors">("all");
+  const [perUser, setPerUser] = useState(1);
   const [limit, setLimit] = useState(100);
+  const [daysValid, setDaysValid] = useState(30);
+
+  const [editPromo, setEditPromo] = useState<PromoDTO | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editType, setEditType] = useState<"fixed" | "percent">("fixed");
+  const [editValue, setEditValue] = useState(100);
+  const [editCap, setEditCap] = useState(500);
+  const [editMinDep, setEditMinDep] = useState(0);
+  const [editAudience, setEditAudience] = useState<"all" | "new" | "depositors">("all");
+  const [editPerUser, setEditPerUser] = useState(1);
+  const [editLimit, setEditLimit] = useState(100);
 
   const [testCode, setTestCode] = useState("");
   const [testUserId, setTestUserId] = useState(users[0]?.id ?? "");
+  const [testDepositPkr, setTestDepositPkr] = useState(1000);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   async function handleCreate(e: React.FormEvent) {
@@ -598,9 +618,11 @@ export function PromosSection({
         type,
         value: Number(value),
         cap: type === "percent" ? Number(cap) : 0,
-        audience: "all",
+        minDepositPkr: Number(minDepositPkr) || 0,
+        audience,
+        perUser: Number(perUser) || 1,
         limit: Number(limit),
-        daysValid: 30,
+        daysValid: Number(daysValid) || 30,
       }),
     });
     const json = await res.json();
@@ -614,6 +636,46 @@ export function PromosSection({
     onRefresh();
   }
 
+  function openEditModal(p: PromoDTO) {
+    setEditPromo(p);
+    setEditTitle(p.title);
+    setEditType(p.type);
+    setEditValue(p.value);
+    setEditCap(p.cap);
+    setEditMinDep(p.minDepositPkr ?? 0);
+    setEditAudience(p.audience);
+    setEditPerUser(p.perUser);
+    setEditLimit(p.limit);
+  }
+
+  async function handleEditSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editPromo) return;
+    const res = await fetch("/api/admin/promos", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: editPromo.id,
+        title: editTitle,
+        type: editType,
+        value: Number(editValue),
+        cap: editType === "percent" ? Number(editCap) : 0,
+        minDepositPkr: Number(editMinDep) || 0,
+        audience: editAudience,
+        perUser: Number(editPerUser) || 1,
+        limit: Number(editLimit),
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      pushToast(json.error || "Failed to update promo", "err");
+      return;
+    }
+    pushToast(`Updated ${json.promo.code}.`);
+    setEditPromo(null);
+    onRefresh();
+  }
+
   async function handleTest(e: React.FormEvent) {
     e.preventDefault();
     const uid = testUserId || users[0]?.id;
@@ -621,7 +683,11 @@ export function PromosSection({
     const res = await fetch("/api/admin/promos/test", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: testCode.trim(), userId: uid }),
+      body: JSON.stringify({
+        code: testCode.trim(),
+        userId: uid,
+        depositAmountPkr: Number(testDepositPkr) > 0 ? Number(testDepositPkr) : undefined,
+      }),
     });
     const json = await res.json();
     setTestResult({ ok: Boolean(json.ok), message: json.message || json.error || "Checked." });
@@ -655,29 +721,47 @@ export function PromosSection({
     <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight">Promo codes</h1>
-        <p className="text-sm text-[var(--gray)]">Create, test, pause, and track redemption limits.</p>
+        <p className="text-sm text-[var(--gray)]">
+          Fixed vouchers credit immediately in Promo Centre; % boost codes credit automatically on deposit approval.
+        </p>
       </div>
 
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
         <h2 className="mb-3 text-sm font-extrabold">Test a promo code for a member</h2>
-        <form onSubmit={handleTest} className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end">
-          <input
-            value={testCode}
-            onChange={(e) => setTestCode(e.target.value.toUpperCase())}
-            placeholder="WELCOME100"
-            className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm uppercase"
-          />
-          <select
-            value={testUserId || users[0]?.id || ""}
-            onChange={(e) => setTestUserId(e.target.value)}
-            className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
-          >
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name} ({u.status})
-              </option>
-            ))}
-          </select>
+        <form onSubmit={handleTest} className="grid grid-cols-1 gap-3 sm:grid-cols-4 sm:items-end">
+          <div>
+            <label className="mb-1 block text-[11px] font-bold text-[var(--gray)]">Promo Code</label>
+            <input
+              value={testCode}
+              onChange={(e) => setTestCode(e.target.value.toUpperCase())}
+              placeholder="WELCOME100"
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm uppercase"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-bold text-[var(--gray)]">Member</label>
+            <select
+              value={testUserId || users[0]?.id || ""}
+              onChange={(e) => setTestUserId(e.target.value)}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+            >
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({u.status})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-bold text-[var(--gray)]">Sample Deposit PKR</label>
+            <input
+              type="number"
+              min={0}
+              value={testDepositPkr}
+              onChange={(e) => setTestDepositPkr(Number(e.target.value))}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+            />
+          </div>
           <button
             type="submit"
             className="h-10 rounded-xl border border-[var(--border)] bg-[var(--light)] px-4 text-sm font-bold"
@@ -700,10 +784,10 @@ export function PromosSection({
 
       <form
         onSubmit={handleCreate}
-        className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-6 sm:items-end"
+        className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-2 lg:grid-cols-5 sm:items-end"
       >
         <div>
-          <label className="mb-1 block text-xs font-bold">Code</label>
+          <label className="mb-1 block text-xs font-bold">Code *</label>
           <input
             required
             value={code}
@@ -712,63 +796,118 @@ export function PromosSection({
             className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm uppercase"
           />
         </div>
-        <div className="sm:col-span-2">
-          <label className="mb-1 block text-xs font-bold">Title</label>
+        <div className="lg:col-span-2">
+          <label className="mb-1 block text-xs font-bold">Campaign Title *</label>
           <input
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Campaign label"
+            placeholder="e.g. 10% Deposit Boost or Instant Voucher"
             className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-bold">Type</label>
+          <label className="mb-1 block text-xs font-bold">Reward Mode</label>
           <select
             value={type}
             onChange={(e) => setType(e.target.value as "fixed" | "percent")}
             className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
           >
-            <option value="fixed">Fixed PKR</option>
-            <option value="percent">Percent %</option>
+            <option value="fixed">Fixed PKR (Instant Balance)</option>
+            <option value="percent">Percent % (On Deposit Approval)</option>
           </select>
         </div>
         <div>
           <label className="mb-1 block text-xs font-bold">
-            {type === "fixed" ? "Amount / Limit" : "% / Cap / Limit"}
+            {type === "fixed" ? "Credit PKR" : "Bonus %"}
           </label>
-          <div className="flex gap-1">
+          <input
+            type="number"
+            min={1}
+            max={10000}
+            value={value}
+            onChange={(e) => setValue(Number(e.target.value))}
+            className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+          />
+        </div>
+
+        {type === "percent" && (
+          <div>
+            <label className="mb-1 block text-xs font-bold">Max Bonus Cap (PKR)</label>
             <input
               type="number"
-              min={1}
-              value={value}
-              onChange={(e) => setValue(Number(e.target.value))}
-              className="h-10 w-1/2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+              min={10}
+              max={50000}
+              value={cap}
+              onChange={(e) => setCap(Number(e.target.value))}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
             />
-            {type === "percent" && (
-              <input
-                type="number"
-                min={1}
-                value={cap}
-                onChange={(e) => setCap(Number(e.target.value))}
-                className="h-10 w-1/2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
-              />
-            )}
+          </div>
+        )}
+        <div>
+          <label className="mb-1 block text-xs font-bold">Min Approved Deposit (PKR)</label>
+          <input
+            type="number"
+            min={0}
+            value={minDepositPkr}
+            onChange={(e) => setMinDepositPkr(Number(e.target.value))}
+            placeholder="0 = none"
+            className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-bold">Audience</label>
+          <select
+            value={audience}
+            onChange={(e) => setAudience(e.target.value as "all" | "new" | "depositors")}
+            className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+          >
+            <option value="all">All active members</option>
+            <option value="new">New members (30d)</option>
+            <option value="depositors">Verified depositors only</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-bold">Total Limit / Per User</label>
+          <div className="flex gap-1.5">
             <input
               type="number"
               min={1}
               value={limit}
               onChange={(e) => setLimit(Number(e.target.value))}
-              className="h-10 w-1/2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+              title="Total campaign redemptions"
+              className="h-10 w-2/3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+            />
+            <input
+              type="number"
+              min={1}
+              max={20}
+              value={perUser}
+              onChange={(e) => setPerUser(Number(e.target.value))}
+              title="Uses per member"
+              className="h-10 w-1/3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
             />
           </div>
         </div>
-        <button
-          type="submit"
-          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
-        >
-          <Plus className="h-4 w-4" /> Create
-        </button>
+        <div className="flex items-end gap-2">
+          <div className="w-24">
+            <label className="mb-1 block text-xs font-bold">Valid Days</label>
+            <input
+              type="number"
+              min={1}
+              max={365}
+              value={daysValid}
+              onChange={(e) => setDaysValid(Number(e.target.value))}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+            />
+          </div>
+          <button
+            type="submit"
+            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
+          >
+            <Plus className="h-4 w-4" /> Create
+          </button>
+        </div>
       </form>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -797,9 +936,17 @@ export function PromosSection({
               <Badge variant={p.paused ? "neu" : "ok"}>{p.paused ? "Paused" : "Active"}</Badge>
             </div>
             <div className="font-bold">{p.title}</div>
-            <div className="text-xs text-[var(--gray)]">
-              {p.type === "fixed" ? `PKR ${p.value}` : `${p.value}% (cap PKR ${p.cap})`} · {p.used} /{" "}
-              {p.limit} used
+            <div className="space-y-1 text-xs text-[var(--gray)]">
+              <div>
+                <b>{p.type === "fixed" ? `PKR ${p.value} instant credit` : `${p.value}% deposit boost (cap PKR ${p.cap})`}</b>
+              </div>
+              <div>
+                Used: <b>{p.used} / {p.limit}</b> · Per user: <b>{p.perUser}</b>
+              </div>
+              <div>
+                Audience: <b className="capitalize">{p.audience}</b>
+                {(p.minDepositPkr ?? 0) > 0 ? ` · Min Deposit: PKR ${p.minDepositPkr.toLocaleString()}` : ""}
+              </div>
             </div>
             <div className="mt-auto flex gap-2">
               <button
@@ -808,6 +955,14 @@ export function PromosSection({
                 className="h-9 flex-1 rounded-xl border border-[var(--border)] text-xs font-bold hover:bg-[var(--light)]"
               >
                 {p.paused ? "Resume" : "Pause"}
+              </button>
+              <button
+                type="button"
+                onClick={() => openEditModal(p)}
+                aria-label={`Edit ${p.code}`}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] hover:bg-[var(--light)]"
+              >
+                <Pencil className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
@@ -821,6 +976,147 @@ export function PromosSection({
           </article>
         ))}
       </div>
+
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+        <h2 className="mb-3 text-sm font-extrabold">Recent Promo Credits Added to Member Balances ({redemptions.length})</h2>
+        {redemptions.length === 0 ? (
+          <p className="text-xs text-[var(--gray)]">No promo redemptions recorded yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[var(--light)] font-extrabold uppercase text-[var(--gray)]">
+                <tr>
+                  <th className="px-3 py-2">Date</th>
+                  <th className="px-3 py-2">Member</th>
+                  <th className="px-3 py-2">Code</th>
+                  <th className="px-3 py-2">Deposit Ref</th>
+                  <th className="px-3 py-2 text-right">Credited</th>
+                </tr>
+              </thead>
+              <tbody>
+                {redemptions.slice(0, 30).map((r) => (
+                  <tr key={r.id} className="border-t border-[var(--border)]">
+                    <td className="px-3 py-2 text-[var(--gray)]">
+                      {new Date(r.createdAt).toLocaleString("en-GB")}
+                    </td>
+                    <td className="px-3 py-2 font-bold">
+                      {r.userName} <span className="font-normal text-[var(--gray)]">{r.userHandle}</span>
+                    </td>
+                    <td className="px-3 py-2 font-extrabold">{r.promoCode}</td>
+                    <td className="px-3 py-2 text-[var(--gray)]">{r.depositRequestId || "Instant voucher"}</td>
+                    <td className="px-3 py-2 text-right font-extrabold text-[var(--ok-t)] tabular-nums">
+                      +{formatPkr(r.amountPaisa)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <Modal
+        open={Boolean(editPromo)}
+        title={editPromo ? `Edit Promo ${editPromo.code}` : ""}
+        onClose={() => setEditPromo(null)}
+      >
+        {editPromo && (
+          <form onSubmit={handleEditSave} className="flex flex-col gap-3 text-xs">
+            <div>
+              <label className="mb-1 block font-bold">Title</label>
+              <input
+                required
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block font-bold">Mode</label>
+                <select
+                  value={editType}
+                  onChange={(e) => setEditType(e.target.value as "fixed" | "percent")}
+                  className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-2"
+                >
+                  <option value="fixed">Fixed PKR</option>
+                  <option value="percent">Percent %</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">{editType === "fixed" ? "Credit PKR" : "Bonus %"}</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={editValue}
+                  onChange={(e) => setEditValue(Number(e.target.value))}
+                  className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3"
+                />
+              </div>
+              {editType === "percent" && (
+                <div>
+                  <label className="mb-1 block font-bold">Cap PKR</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={editCap}
+                    onChange={(e) => setEditCap(Number(e.target.value))}
+                    className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block font-bold">Min Deposit PKR</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editMinDep}
+                  onChange={(e) => setEditMinDep(Number(e.target.value))}
+                  className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Audience</label>
+                <select
+                  value={editAudience}
+                  onChange={(e) => setEditAudience(e.target.value as "all" | "new" | "depositors")}
+                  className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-2"
+                >
+                  <option value="all">All active</option>
+                  <option value="new">New (30d)</option>
+                  <option value="depositors">Depositors only</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Limit / Per User</label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="number"
+                    min={1}
+                    value={editLimit}
+                    onChange={(e) => setEditLimit(Number(e.target.value))}
+                    className="h-9 w-2/3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={editPerUser}
+                    onChange={(e) => setEditPerUser(Number(e.target.value))}
+                    className="h-9 w-1/3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2"
+                  />
+                </div>
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="mt-2 h-10 rounded-xl bg-[var(--primary)] font-bold text-[var(--on-primary)]"
+            >
+              Save Changes
+            </button>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }
@@ -834,20 +1130,43 @@ export function GiveawaysSection({
 }) {
   const { pushToast } = useToast();
   const [title, setTitle] = useState("");
+  const [prizeType, setPrizeType] = useState<"item" | "credit">("credit");
   const [prize, setPrize] = useState("");
+  const [creditAmount, setCreditAmount] = useState(5000);
   const [winnersCount, setWinnersCount] = useState(1);
+  const [daysOpen, setDaysOpen] = useState(14);
+  const [participationMode, setParticipationMode] = useState<"free" | "deposit_qualified" | "paid_balance">("paid_balance");
+  const [entryFeePkr, setEntryFeePkr] = useState(200);
+  const [minDepositPkr, setMinDepositPkr] = useState(500);
+  const [maxTicketsPerUser, setMaxTicketsPerUser] = useState(3);
+  const [maxEntries, setMaxEntries] = useState(0);
+  const [requireRealDepositBalance, setRequireRealDepositBalance] = useState(true);
+  const [eligibility, setEligibility] = useState<"all" | "active30">("all");
+  const [draft, setDraft] = useState(false);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    const cleanPrize =
+      prize.trim() ||
+      (prizeType === "credit" ? `PKR ${Number(creditAmount).toLocaleString()} Wallet Credit` : "Special Prize");
     const res = await fetch("/api/admin/giveaways", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title,
-        prize,
+        prize: cleanPrize,
+        prizeType,
+        creditAmount: prizeType === "credit" ? Number(creditAmount) : 0,
         winnersCount: Number(winnersCount),
-        daysOpen: 14,
-        draft: false,
+        daysOpen: Number(daysOpen) || 14,
+        draft,
+        eligibility,
+        participationMode,
+        entryFeePkr: participationMode === "paid_balance" ? Number(entryFeePkr) : 0,
+        minDepositPkr: participationMode === "free" ? 0 : Number(minDepositPkr) || 0,
+        requireRealDepositBalance: participationMode === "paid_balance" ? requireRealDepositBalance : false,
+        maxEntries: Number(maxEntries) || 0,
+        maxTicketsPerUser: Number(maxTicketsPerUser) || 1,
       }),
     });
     const json = await res.json();
@@ -857,11 +1176,11 @@ export function GiveawaysSection({
     }
     setTitle("");
     setPrize("");
-    pushToast("Free giveaway created.");
+    pushToast("Giveaway created.");
     onRefresh();
   }
 
-  async function handleAction(id: string, action: "draw" | "open" | "close") {
+  async function handleAction(id: string, action: "draw" | "open" | "close" | "cancel_refund") {
     const res = await fetch("/api/admin/giveaways", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -875,8 +1194,10 @@ export function GiveawaysSection({
     if (action === "draw") launchConfetti();
     pushToast(
       action === "draw"
-        ? `Winner selected: ${json.giveaway.winnerNames.join(", ")}`
-        : `Giveaway updated (${action}).`
+        ? `Winner(s): ${json.giveaway.winnerNames.join(", ")}`
+        : action === "cancel_refund"
+          ? `Cancelled & refunded ${json.refundedEntries} entry/entries (${formatPkr(json.refundedPaisa)}).`
+          : `Giveaway updated (${action}).`
     );
     onRefresh();
   }
@@ -887,64 +1208,198 @@ export function GiveawaysSection({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }),
     });
-    if (res.ok) {
-      pushToast("Giveaway deleted.");
-      onRefresh();
+    const json = await res.json();
+    if (!res.ok) {
+      pushToast(json.error || "Delete failed", "err");
+      return;
     }
+    pushToast("Giveaway deleted.");
+    onRefresh();
   }
 
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h1 className="text-2xl font-extrabold tracking-tight">Giveaways</h1>
-        <p className="text-sm text-[var(--gray)]">Free-to-enter draws using cryptographic random selection.</p>
+        <h1 className="text-2xl font-extrabold tracking-tight">Giveaways &amp; Deposit Draws</h1>
+        <p className="text-sm text-[var(--gray)]">
+          Configure free draws, deposit-qualified draws, or paid wallet ticket draws with automatic cash prize payouts and cancellation refunds.
+        </p>
       </div>
 
       <div className="rounded-xl bg-[var(--info-bg)] p-3.5 text-sm">
-        <b>Entries are always free.</b> Giveaways never require deposits or purchases, and winners
-        are drawn server-side with <code>crypto.randomInt</code>.
+        <b>Atomic ledger accounting:</b> Paid wallet entries debit safely in MongoDB transactions, cash prizes auto-credit winner wallets on draw, and <b>Cancel &amp; Refund</b> restores all unrefunded paid tickets atomically. Winners are drawn server-side with <code>crypto.randomInt</code>.
       </div>
 
       <form
         onSubmit={handleCreate}
-        className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-4 sm:items-end"
+        className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-2 lg:grid-cols-4 sm:items-end"
       >
-        <div>
-          <label className="mb-1 block text-xs font-bold">Title</label>
+        <div className="lg:col-span-2">
+          <label className="mb-1 block text-xs font-bold">Giveaway Title *</label>
           <input
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Seasonal draw"
+            placeholder="e.g. Verified Depositor PKR 5,000 Draw"
             className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-bold">Prize</label>
-          <input
-            required
-            value={prize}
-            onChange={(e) => setPrize(e.target.value)}
-            placeholder="Wireless earbuds"
-            className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
-          />
+          <label className="mb-1 block text-xs font-bold">Prize Type</label>
+          <select
+            value={prizeType}
+            onChange={(e) => setPrizeType(e.target.value as "item" | "credit")}
+            className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+          >
+            <option value="credit">Wallet Credit (Auto Payout)</option>
+            <option value="item">Physical / Item Prize</option>
+          </select>
         </div>
+        {prizeType === "credit" ? (
+          <div>
+            <label className="mb-1 block text-xs font-bold">Cash Prize per Winner (PKR)</label>
+            <input
+              type="number"
+              min={50}
+              value={creditAmount}
+              onChange={(e) => setCreditAmount(Number(e.target.value))}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold"
+            />
+          </div>
+        ) : (
+          <div>
+            <label className="mb-1 block text-xs font-bold">Prize Description *</label>
+            <input
+              required
+              value={prize}
+              onChange={(e) => setPrize(e.target.value)}
+              placeholder="Wireless earbuds / Smartphone"
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+            />
+          </div>
+        )}
+
         <div>
-          <label className="mb-1 block text-xs font-bold">Winners</label>
-          <input
-            type="number"
-            min={1}
-            max={20}
-            value={winnersCount}
-            onChange={(e) => setWinnersCount(Number(e.target.value))}
-            className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
-          />
+          <label className="mb-1 block text-xs font-bold">Participation Mode</label>
+          <select
+            value={participationMode}
+            onChange={(e) => setParticipationMode(e.target.value as "free" | "deposit_qualified" | "paid_balance")}
+            className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+          >
+            <option value="paid_balance">Paid Entry Fee (From Deposit Wallet)</option>
+            <option value="deposit_qualified">Deposit Qualified (No Fee Debited)</option>
+            <option value="free">Free Entry</option>
+          </select>
         </div>
+
+        {participationMode === "paid_balance" && (
+          <div>
+            <label className="mb-1 block text-xs font-bold">Entry Fee / Ticket (PKR)</label>
+            <input
+              type="number"
+              min={10}
+              value={entryFeePkr}
+              onChange={(e) => setEntryFeePkr(Number(e.target.value))}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold"
+            />
+          </div>
+        )}
+
+        {participationMode !== "free" && (
+          <div>
+            <label className="mb-1 block text-xs font-bold">Min Approved Deposit (PKR)</label>
+            <input
+              type="number"
+              min={participationMode === "deposit_qualified" ? 100 : 0}
+              value={minDepositPkr}
+              onChange={(e) => setMinDepositPkr(Number(e.target.value))}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+            />
+          </div>
+        )}
+
+        <div>
+          <label className="mb-1 block text-xs font-bold">Winners / Days Open</label>
+          <div className="flex gap-1.5">
+            <input
+              type="number"
+              min={1}
+              max={20}
+              value={winnersCount}
+              onChange={(e) => setWinnersCount(Number(e.target.value))}
+              title="Winners count"
+              className="h-10 w-1/2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+            />
+            <input
+              type="number"
+              min={1}
+              max={90}
+              value={daysOpen}
+              onChange={(e) => setDaysOpen(Number(e.target.value))}
+              title="Days open"
+              className="h-10 w-1/2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-bold">Max Tickets / User &amp; Pool Cap</label>
+          <div className="flex gap-1.5">
+            <input
+              type="number"
+              min={1}
+              max={20}
+              value={maxTicketsPerUser}
+              onChange={(e) => setMaxTicketsPerUser(Number(e.target.value))}
+              title="Max tickets per user"
+              className="h-10 w-1/2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+            />
+            <input
+              type="number"
+              min={0}
+              value={maxEntries}
+              onChange={(e) => setMaxEntries(Number(e.target.value))}
+              placeholder="0 = unlim"
+              title="Total pool cap (0 = unlimited)"
+              className="h-10 w-1/2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-bold">Account Eligibility</label>
+          <select
+            value={eligibility}
+            onChange={(e) => setEligibility(e.target.value as "all" | "active30")}
+            className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 text-sm"
+          >
+            <option value="all">All active members</option>
+            <option value="active30">Depositors or active 30d members</option>
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1.5 text-xs">
+          {participationMode === "paid_balance" && (
+            <label className="flex items-center gap-2 font-semibold">
+              <input
+                type="checkbox"
+                checked={requireRealDepositBalance}
+                onChange={(e) => setRequireRealDepositBalance(e.target.checked)}
+              />
+              Require verified deposits to enter
+            </label>
+          )}
+          <label className="flex items-center gap-2 font-semibold">
+            <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} />
+            Save as Draft initially
+          </label>
+        </div>
+
         <button
           type="submit"
           className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
         >
-          <Plus className="h-4 w-4" /> New Free Giveaway
+          <Plus className="h-4 w-4" /> Create Giveaway
         </button>
       </form>
 
@@ -957,28 +1412,78 @@ export function GiveawaysSection({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="font-extrabold">{g.title}</h3>
-                <p className="text-xs text-[var(--gray)]">{g.prize}</p>
+                <p className="text-xs text-[var(--gray)]">
+                  {g.prizeType === "credit" ? `Wallet Prize: PKR ${g.creditAmount.toLocaleString()} / winner` : g.prize}
+                </p>
               </div>
-              <Badge variant={g.drawnAt ? "ok" : g.draft ? "neu" : "info"}>
-                {g.drawnAt ? "Drawn" : g.draft ? "Draft" : "Open"}
-              </Badge>
+              <div className="flex flex-wrap justify-end gap-1.5">
+                <Badge
+                  variant={
+                    g.participationMode === "paid_balance"
+                      ? "wait"
+                      : g.participationMode === "deposit_qualified"
+                        ? "info"
+                        : "neu"
+                  }
+                >
+                  {g.participationMode === "paid_balance"
+                    ? `Entry PKR ${g.entryFeePkr.toLocaleString()}`
+                    : g.participationMode === "deposit_qualified"
+                      ? `Min Deposit PKR ${g.minDepositPkr.toLocaleString()}`
+                      : "Free"}
+                </Badge>
+                <Badge
+                  variant={
+                    g.status === "drawn"
+                      ? "ok"
+                      : g.status === "cancelled"
+                        ? "bad"
+                        : g.status === "draft" || g.status === "closed"
+                          ? "neu"
+                          : "info"
+                  }
+                >
+                  {g.status}
+                </Badge>
+              </div>
             </div>
             <div className="text-xs text-[var(--gray)]">
-              Entries: <b>{g.entriesCount}</b> · Winners needed: <b>{g.winnersCount}</b>
+              Entrants: <b>{g.entriesCount}</b> · Tickets: <b>{g.ticketsCount}</b>
+              {g.maxEntries > 0 ? ` / ${g.maxEntries}` : ""} · Winners needed: <b>{g.winnersCount}</b>
+              {g.paidPoolPaisa > 0 ? (
+                <>
+                  {" "}
+                  · Pool: <b className="text-[var(--text)]">{formatPkr(g.paidPoolPaisa)}</b>
+                </>
+              ) : null}
             </div>
-            {g.drawnAt ? (
+            {g.status === "drawn" ? (
               <div className="rounded-xl bg-[var(--ok-bg)] p-3 text-xs font-bold text-[var(--ok-t)]">
                 Winners: {g.winnerNames.join(", ")}
+                {g.prizeType === "credit" ? ` · PKR ${g.creditAmount.toLocaleString()} credited to each winner wallet` : ""}
+              </div>
+            ) : g.status === "cancelled" ? (
+              <div className="rounded-xl bg-[var(--bad-bg)] p-3 text-xs font-bold text-[var(--bad-t)]">
+                Cancelled · {g.refundedCount} paid entry/entries refunded to wallets
               </div>
             ) : (
               <div className="mt-auto flex flex-wrap gap-2">
-                {g.draft && (
+                {(g.draft || g.status === "closed") && (
                   <button
                     type="button"
                     onClick={() => handleAction(g.id, "open")}
-                    className="h-9 rounded-xl border border-[var(--border)] px-3 text-xs font-bold"
+                    className="h-9 rounded-xl border border-[var(--border)] px-3 text-xs font-bold hover:bg-[var(--light)]"
                   >
                     Open Entries
+                  </button>
+                )}
+                {g.status === "open" && (
+                  <button
+                    type="button"
+                    onClick={() => handleAction(g.id, "close")}
+                    className="h-9 rounded-xl border border-[var(--border)] px-3 text-xs font-bold hover:bg-[var(--light)]"
+                  >
+                    Close
                   </button>
                 )}
                 <button
@@ -987,8 +1492,17 @@ export function GiveawaysSection({
                   onClick={() => handleAction(g.id, "draw")}
                   className="h-9 flex-1 rounded-xl bg-[var(--primary)] px-3 text-xs font-bold text-[var(--on-primary)] disabled:opacity-45"
                 >
-                  Draw Random Winner(s)
+                  Draw Winner(s)
                 </button>
+                {g.paidPoolPaisa > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleAction(g.id, "cancel_refund")}
+                    className="inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--bad-t)] px-3 text-xs font-bold text-[var(--bad-t)] hover:bg-[var(--bad-bg)]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> Cancel &amp; Refund
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleDelete(g.id)}
@@ -2169,6 +2683,11 @@ export function TransactionsSection({
                     <div className="text-[var(--gray)]">
                       Gross {formatPkr(d.amountPaisa)} · Fee {formatPkr(d.feePaisa)}
                     </div>
+                    {d.promoCode && (
+                      <div className="mt-0.5 text-[11px] font-bold text-[var(--primary)]">
+                        Promo {d.promoCode} (+{formatPkr(d.promoBonusPaisa ?? 0)})
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <Badge
@@ -2332,6 +2851,14 @@ export function TransactionsSection({
               <dd className="text-right text-sm font-extrabold text-[var(--primary)] tabular-nums">
                 {formatPkr(activeDeposit.netPaisa)}
               </dd>
+              {activeDeposit.promoCode && (
+                <>
+                  <dt className="text-[var(--gray)]">Attached Promo ({activeDeposit.promoCode})</dt>
+                  <dd className="text-right font-extrabold text-[var(--ok-t)] tabular-nums">
+                    +{formatPkr(activeDeposit.promoBonusPaisa ?? 0)}
+                  </dd>
+                </>
+              )}
               <dt className="text-[var(--gray)]">Status</dt>
               <dd className="text-right">
                 <Badge

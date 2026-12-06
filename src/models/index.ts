@@ -49,12 +49,14 @@ export interface PromoCodeDoc {
   type: "fixed" | "percent";
   value: number;
   cap: number;
-  audience: "all" | "new";
+  minDepositPkr?: number;
+  audience: "all" | "new" | "depositors";
   startAt: Date;
   endAt: Date;
   limit: number;
   perUser: number;
   baseUsed: number;
+  usedCount?: number;
   paused: boolean;
 }
 
@@ -66,12 +68,14 @@ const PromoCodeSchema = new Schema<PromoCodeDoc>(
     type: { type: String, enum: ["fixed", "percent"], required: true },
     value: { type: Number, required: true, min: 1 },
     cap: { type: Number, default: 0, min: 0 },
-    audience: { type: String, enum: ["all", "new"], default: "all" },
+    minDepositPkr: { type: Number, default: 0, min: 0 },
+    audience: { type: String, enum: ["all", "new", "depositors"], default: "all" },
     startAt: { type: Date, required: true },
     endAt: { type: Date, required: true },
     limit: { type: Number, required: true, min: 1 },
     perUser: { type: Number, default: 1, min: 1 },
     baseUsed: { type: Number, default: 0, min: 0 },
+    usedCount: { type: Number, default: 0, min: 0 },
     paused: { type: Boolean, default: false },
   },
   { versionKey: false }
@@ -82,6 +86,9 @@ export interface PromoRedemptionDoc {
   promoId: string;
   userId: string;
   amount: number;
+  amountPaisa?: number;
+  depositRequestId?: string;
+  ledgerEntryId?: string;
   createdAt: Date;
 }
 
@@ -91,10 +98,24 @@ const PromoRedemptionSchema = new Schema<PromoRedemptionDoc>(
     promoId: { type: String, required: true, index: true },
     userId: { type: String, required: true, index: true },
     amount: { type: Number, required: true, min: 0 },
+    amountPaisa: { type: Number, default: 0, min: 0 },
+    depositRequestId: { type: String, default: "" },
+    ledgerEntryId: { type: String, default: "" },
     createdAt: { type: Date, default: () => new Date() },
   },
   { versionKey: false }
 );
+PromoRedemptionSchema.index({ promoId: 1, userId: 1 });
+
+export interface GiveawayEntrySubdoc {
+  _id?: string;
+  userId: string;
+  tickets?: number;
+  paidPaisa?: number;
+  ledgerEntryId?: string;
+  refundedAt?: Date | null;
+  enteredAt: Date;
+}
 
 export interface GiveawayDoc {
   _id: string;
@@ -107,8 +128,17 @@ export interface GiveawayDoc {
   opensAt: Date;
   closesAt: Date;
   eligibility: "all" | "active30";
+  participationMode?: "free" | "deposit_qualified" | "paid_balance";
+  entryFeePkr?: number;
+  minDepositPkr?: number;
+  requireRealDepositBalance?: boolean;
+  maxEntries?: number;
+  maxTicketsPerUser?: number;
+  status?: "draft" | "open" | "closed" | "drawn" | "cancelled";
+  cancelledAt?: Date | null;
+  refundedCount?: number;
   draft: boolean;
-  entries: Array<{ userId: string; enteredAt: Date }>;
+  entries: GiveawayEntrySubdoc[];
   winnerIds: string[];
   drawnAt: Date | null;
 }
@@ -119,14 +149,41 @@ const GiveawaySchema = new Schema<GiveawayDoc>(
     title: { type: String, required: true },
     prize: { type: String, required: true },
     prizeType: { type: String, enum: ["item", "credit"], default: "item" },
-    creditAmount: { type: Number, default: 0 },
+    creditAmount: { type: Number, default: 0, min: 0 },
     icon: { type: String, default: "gift" },
     winnersCount: { type: Number, default: 1, min: 1 },
     opensAt: { type: Date, required: true },
     closesAt: { type: Date, required: true },
     eligibility: { type: String, enum: ["all", "active30"], default: "all" },
+    participationMode: {
+      type: String,
+      enum: ["free", "deposit_qualified", "paid_balance"],
+      default: "free",
+    },
+    entryFeePkr: { type: Number, default: 0, min: 0 },
+    minDepositPkr: { type: Number, default: 0, min: 0 },
+    requireRealDepositBalance: { type: Boolean, default: true },
+    maxEntries: { type: Number, default: 0, min: 0 },
+    maxTicketsPerUser: { type: Number, default: 1, min: 1 },
+    status: {
+      type: String,
+      enum: ["draft", "open", "closed", "drawn", "cancelled"],
+      default: "open",
+    },
+    cancelledAt: { type: Date, default: null },
+    refundedCount: { type: Number, default: 0, min: 0 },
     draft: { type: Boolean, default: false },
-    entries: [{ userId: String, enteredAt: Date }],
+    entries: [
+      {
+        _id: { type: String },
+        userId: { type: String, required: true },
+        tickets: { type: Number, default: 1, min: 1 },
+        paidPaisa: { type: Number, default: 0, min: 0 },
+        ledgerEntryId: { type: String, default: "" },
+        refundedAt: { type: Date, default: null },
+        enteredAt: { type: Date, default: () => new Date() },
+      },
+    ],
     winnerIds: [String],
     drawnAt: { type: Date, default: null },
   },
@@ -278,6 +335,8 @@ export interface WalletDoc {
   heldPaisa: number;
   totalDepositedPaisa: number;
   totalWithdrawnPaisa: number;
+  totalWonPaisa?: number;
+  totalPromoCreditedPaisa?: number;
   updatedAt: Date;
 }
 
@@ -288,6 +347,8 @@ const WalletSchema = new Schema<WalletDoc>(
     heldPaisa: { type: Number, default: 0, min: 0 },
     totalDepositedPaisa: { type: Number, default: 0, min: 0 },
     totalWithdrawnPaisa: { type: Number, default: 0, min: 0 },
+    totalWonPaisa: { type: Number, default: 0, min: 0 },
+    totalPromoCreditedPaisa: { type: Number, default: 0, min: 0 },
     updatedAt: { type: Date, default: () => new Date() },
   },
   { versionKey: false }
@@ -303,6 +364,9 @@ export interface DepositRequestDoc {
   amountPaisa: number;
   feePaisa: number;
   netPaisa: number;
+  promoCode?: string;
+  promoId?: string;
+  promoBonusPaisa?: number;
   receiptPublicId: string;
   receiptFormat: string;
   status: "pending" | "approved" | "rejected";
@@ -323,6 +387,9 @@ const DepositRequestSchema = new Schema<DepositRequestDoc>(
     amountPaisa: { type: Number, required: true, min: 100 },
     feePaisa: { type: Number, required: true, min: 0 },
     netPaisa: { type: Number, required: true, min: 0 },
+    promoCode: { type: String, default: "", uppercase: true, trim: true },
+    promoId: { type: String, default: "" },
+    promoBonusPaisa: { type: Number, default: 0, min: 0 },
     receiptPublicId: { type: String, required: true },
     receiptFormat: { type: String, default: "png" },
     status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending", index: true },
@@ -379,6 +446,8 @@ export interface LedgerEntryDoc {
     | "withdrawal_release"
     | "promo"
     | "giveaway"
+    | "giveaway_entry"
+    | "giveaway_refund"
     | "adjustment";
   amountPaisa: number; // positive credit or negative debit/hold
   balanceAfterPaisa: number;
@@ -394,7 +463,17 @@ const LedgerEntrySchema = new Schema<LedgerEntryDoc>(
     userId: { type: String, required: true, index: true },
     kind: {
       type: String,
-      enum: ["deposit", "withdrawal", "withdrawal_hold", "withdrawal_release", "promo", "giveaway", "adjustment"],
+      enum: [
+        "deposit",
+        "withdrawal",
+        "withdrawal_hold",
+        "withdrawal_release",
+        "promo",
+        "giveaway",
+        "giveaway_entry",
+        "giveaway_refund",
+        "adjustment",
+      ],
       required: true,
     },
     amountPaisa: { type: Number, required: true },

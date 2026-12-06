@@ -37,13 +37,26 @@ export interface PromoDTO {
   type: "fixed" | "percent";
   value: number;
   cap: number;
-  audience: "all" | "new";
+  minDepositPkr: number;
+  audience: "all" | "new" | "depositors";
   startAt: string;
   endAt: string;
   limit: number;
   perUser: number;
   used: number;
   paused: boolean;
+}
+
+export interface PromoRedemptionDTO {
+  id: string;
+  promoId: string;
+  promoCode: string;
+  userId: string;
+  userName: string;
+  userHandle: string;
+  amountPaisa: number;
+  depositRequestId?: string;
+  createdAt: string;
 }
 
 export interface GiveawayDTO {
@@ -57,12 +70,24 @@ export interface GiveawayDTO {
   opensAt: string;
   closesAt: string;
   eligibility: "all" | "active30";
+  participationMode: "free" | "deposit_qualified" | "paid_balance";
+  entryFeePkr: number;
+  minDepositPkr: number;
+  requireRealDepositBalance: boolean;
+  maxEntries: number;
+  maxTicketsPerUser: number;
+  status: "draft" | "open" | "closed" | "drawn" | "cancelled";
   draft: boolean;
   entriesCount: number;
+  ticketsCount: number;
+  paidPoolPaisa: number;
   entryUserIds: string[];
+  entryTicketCounts: Record<string, number>;
   winnerIds: string[];
   winnerNames: string[];
   drawnAt: string | null;
+  cancelledAt: string | null;
+  refundedCount: number;
 }
 
 export interface SupportTicketDTO {
@@ -105,6 +130,8 @@ export interface WalletDTO {
   heldPaisa: number;
   totalDepositedPaisa: number;
   totalWithdrawnPaisa: number;
+  totalWonPaisa?: number;
+  totalPromoCreditedPaisa?: number;
   updatedAt: string;
 }
 
@@ -120,6 +147,9 @@ export interface DepositDTO {
   amountPaisa: number;
   feePaisa: number;
   netPaisa: number;
+  promoCode?: string;
+  promoId?: string;
+  promoBonusPaisa?: number;
   receiptPublicId: string;
   receiptFormat: string;
   status: "pending" | "approved" | "rejected";
@@ -157,6 +187,8 @@ export interface LedgerEntryDTO {
     | "withdrawal_release"
     | "promo"
     | "giveaway"
+    | "giveaway_entry"
+    | "giveaway_refund"
     | "adjustment";
   amountPaisa: number;
   balanceAfterPaisa: number;
@@ -193,8 +225,29 @@ interface SandboxState {
   withdrawals: Array<Omit<WithdrawalDTO, "userName" | "userHandle">>;
   ledger: Array<LedgerEntryDTO & { idempotencyKey: string }>;
   promos: Array<Omit<PromoDTO, "used"> & { baseUsed: number }>;
-  redemptions: Array<{ id: string; promoId: string; userId: string; amount: number; createdAt: string }>;
-  giveaways: Array<Omit<GiveawayDTO, "entriesCount" | "winnerNames">>;
+  redemptions: Array<{
+    id: string;
+    promoId: string;
+    userId: string;
+    amount: number;
+    amountPaisa: number;
+    depositRequestId?: string;
+    ledgerEntryId?: string;
+    createdAt: string;
+  }>;
+  giveaways: Array<
+    Omit<GiveawayDTO, "entriesCount" | "ticketsCount" | "paidPoolPaisa" | "entryTicketCounts" | "winnerNames"> & {
+      entryRecords?: Array<{
+        id: string;
+        userId: string;
+        tickets: number;
+        paidPaisa: number;
+        ledgerEntryId?: string;
+        refundedAt?: string | null;
+        enteredAt: string;
+      }>;
+    }
+  >;
   tickets: Array<Omit<SupportTicketDTO, "userName" | "userHandle">>;
   announcements: AnnouncementDTO[];
   auditLogs: AuditLogDTO[];
@@ -315,6 +368,7 @@ async function createInitialSandbox(): Promise<SandboxState> {
       type: "fixed",
       value: 100,
       cap: 0,
+      minDepositPkr: 0,
       audience: "new",
       startAt: new Date(now - 60 * DAY_MS).toISOString(),
       endAt: new Date(now + 30 * DAY_MS).toISOString(),
@@ -330,6 +384,7 @@ async function createInitialSandbox(): Promise<SandboxState> {
       type: "fixed",
       value: 250,
       cap: 0,
+      minDepositPkr: 0,
       audience: "all",
       startAt: new Date(now - 20 * DAY_MS).toISOString(),
       endAt: new Date(now + 10 * DAY_MS).toISOString(),
@@ -345,6 +400,7 @@ async function createInitialSandbox(): Promise<SandboxState> {
       type: "fixed",
       value: 25,
       cap: 0,
+      minDepositPkr: 0,
       audience: "all",
       startAt: new Date(now - 30 * DAY_MS).toISOString(),
       endAt: new Date(now + 60 * DAY_MS).toISOString(),
@@ -369,10 +425,26 @@ async function createInitialSandbox(): Promise<SandboxState> {
       opensAt: new Date(now - 10 * DAY_MS).toISOString(),
       closesAt: new Date(now + 5 * DAY_MS).toISOString(),
       eligibility: "all",
+      participationMode: "free",
+      entryFeePkr: 0,
+      minDepositPkr: 0,
+      requireRealDepositBalance: false,
+      maxEntries: 0,
+      maxTicketsPerUser: 1,
+      status: "open",
       draft: false,
       entryUserIds: activeMemberIds.slice(0, 12),
+      entryRecords: activeMemberIds.slice(0, 12).map((uid, i) => ({
+        id: `GE-SEED-${i + 1}`,
+        userId: uid,
+        tickets: 1,
+        paidPaisa: 0,
+        enteredAt: new Date(now - DAY_MS).toISOString(),
+      })),
       winnerIds: [],
       drawnAt: null,
+      cancelledAt: null,
+      refundedCount: 0,
     },
     {
       id: "G-2",
@@ -385,10 +457,20 @@ async function createInitialSandbox(): Promise<SandboxState> {
       opensAt: new Date(now + 7 * DAY_MS).toISOString(),
       closesAt: new Date(now + 21 * DAY_MS).toISOString(),
       eligibility: "all",
+      participationMode: "free",
+      entryFeePkr: 0,
+      minDepositPkr: 0,
+      requireRealDepositBalance: false,
+      maxEntries: 0,
+      maxTicketsPerUser: 1,
+      status: "draft",
       draft: true,
       entryUserIds: [],
+      entryRecords: [],
       winnerIds: [],
       drawnAt: null,
+      cancelledAt: null,
+      refundedCount: 0,
     },
   ];
 
@@ -512,6 +594,8 @@ async function createInitialSandbox(): Promise<SandboxState> {
       heldPaisa: 0,
       totalDepositedPaisa: netPaisa,
       totalWithdrawnPaisa: 0,
+      totalWonPaisa: 0,
+      totalPromoCreditedPaisa: 0,
       updatedAt: new Date(now).toISOString(),
     });
     ledger.push({
@@ -576,6 +660,56 @@ function nextSeq(sb: SandboxState, key: string, prefix: string): string {
   return `${prefix}${sb.seq[key]}`;
 }
 
+function toWalletDTO(doc: {
+  _id?: string;
+  userId?: string;
+  balancePaisa: number;
+  heldPaisa: number;
+  totalDepositedPaisa: number;
+  totalWithdrawnPaisa: number;
+  totalWonPaisa?: number;
+  totalPromoCreditedPaisa?: number;
+  updatedAt: Date | string;
+}): WalletDTO {
+  return {
+    userId: String(doc._id ?? doc.userId ?? ""),
+    balancePaisa: doc.balancePaisa,
+    heldPaisa: doc.heldPaisa,
+    totalDepositedPaisa: doc.totalDepositedPaisa,
+    totalWithdrawnPaisa: doc.totalWithdrawnPaisa,
+    totalWonPaisa: doc.totalWonPaisa ?? 0,
+    totalPromoCreditedPaisa: doc.totalPromoCreditedPaisa ?? 0,
+    updatedAt: doc.updatedAt instanceof Date ? doc.updatedAt.toISOString() : doc.updatedAt,
+  };
+}
+
+function computePromoBonusPaisa(
+  promo: { type: "fixed" | "percent"; value: number; cap: number },
+  depositAmountPaisa: number
+): number {
+  if (promo.type === "fixed") {
+    return Math.round(promo.value * 100);
+  }
+  const raw = Math.round((depositAmountPaisa * promo.value) / 100);
+  const capPaisa = promo.cap > 0 ? Math.round(promo.cap * 100) : 0;
+  return capPaisa > 0 ? Math.min(capPaisa, raw) : raw;
+}
+
+function deriveGiveawayStatus(g: {
+  status?: string | null;
+  drawnAt?: Date | string | null;
+  cancelledAt?: Date | string | null;
+  draft?: boolean;
+  closesAt?: Date | string;
+}): GiveawayDTO["status"] {
+  if (g.status === "cancelled" || g.cancelledAt) return "cancelled";
+  if (g.status === "drawn" || g.drawnAt) return "drawn";
+  if (g.status === "draft" || g.draft) return "draft";
+  if (g.status === "closed") return "closed";
+  if (g.closesAt && new Date(g.closesAt).getTime() < Date.now()) return "closed";
+  return "open";
+}
+
 async function ensureMongoBootstrap() {
   const db = await connectMongo();
   if (!db) return null;
@@ -621,6 +755,8 @@ async function ensureMongoBootstrap() {
 
   return db;
 }
+
+class TxReject extends Error {}
 
 export const Store = {
   async mode(): Promise<"mongodb" | "sandbox"> {
@@ -907,12 +1043,13 @@ export const Store = {
         type: p.type,
         value: p.value,
         cap: p.cap,
+        minDepositPkr: p.minDepositPkr ?? 0,
         audience: p.audience,
         startAt: p.startAt.toISOString(),
         endAt: p.endAt.toISOString(),
         limit: p.limit,
         perUser: p.perUser,
-        used: p.baseUsed + (redMap.get(p._id) ?? 0),
+        used: p.baseUsed + Math.max(p.usedCount ?? 0, redMap.get(p._id) ?? 0),
         paused: p.paused,
       }));
     }
@@ -925,6 +1062,7 @@ export const Store = {
       type: p.type,
       value: p.value,
       cap: p.cap,
+      minDepositPkr: p.minDepositPkr ?? 0,
       audience: p.audience,
       startAt: p.startAt,
       endAt: p.endAt,
@@ -935,6 +1073,52 @@ export const Store = {
     }));
   },
 
+  async listPromoRedemptions(userId?: string): Promise<PromoRedemptionDTO[]> {
+    const [users, promos] = await Promise.all([this.listUsers(), this.listPromos()]);
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    const promoMap = new Map(promos.map((p) => [p.id, p]));
+
+    if ((await this.mode()) === "mongodb") {
+      const q = userId ? { userId } : {};
+      const docs = await Models.PromoRedemption().find(q).sort({ createdAt: -1 }).limit(200).lean();
+      return docs.map((r) => {
+        const u = userMap.get(r.userId);
+        const p = promoMap.get(r.promoId);
+        return {
+          id: r._id,
+          promoId: r.promoId,
+          promoCode: p?.code ?? r.promoId,
+          userId: r.userId,
+          userName: u?.name ?? "Member",
+          userHandle: u ? `@${u.username}` : r.userId,
+          amountPaisa: r.amountPaisa && r.amountPaisa > 0 ? r.amountPaisa : Math.round((r.amount || 0) * 100),
+          depositRequestId: r.depositRequestId || "",
+          createdAt: r.createdAt.toISOString(),
+        };
+      });
+    }
+
+    const sb = await getSandbox();
+    const list = userId ? sb.redemptions.filter((r) => r.userId === userId) : sb.redemptions;
+    return [...list]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((r) => {
+        const u = userMap.get(r.userId);
+        const p = promoMap.get(r.promoId);
+        return {
+          id: r.id,
+          promoId: r.promoId,
+          promoCode: p?.code ?? r.promoId,
+          userId: r.userId,
+          userName: u?.name ?? "Member",
+          userHandle: u ? `@${u.username}` : r.userId,
+          amountPaisa: r.amountPaisa > 0 ? r.amountPaisa : Math.round(r.amount * 100),
+          depositRequestId: r.depositRequestId || "",
+          createdAt: r.createdAt,
+        };
+      });
+  },
+
   async createPromo(
     input: {
       code: string;
@@ -942,7 +1126,9 @@ export const Store = {
       type: "fixed" | "percent";
       value: number;
       cap: number;
-      audience: "all" | "new";
+      minDepositPkr?: number;
+      audience: "all" | "new" | "depositors";
+      perUser?: number;
       limit: number;
       daysValid: number;
     },
@@ -952,6 +1138,8 @@ export const Store = {
     const now = Date.now();
     const startAt = new Date(now);
     const endAt = new Date(now + input.daysValid * DAY_MS);
+    const minDepositPkr = Math.max(0, Math.round(input.minDepositPkr ?? 0));
+    const perUser = Math.max(1, Math.min(20, Math.round(input.perUser ?? 1)));
 
     if ((await this.mode()) === "mongodb") {
       const exists = await Models.PromoCode().findOne({ code }).lean();
@@ -963,12 +1151,14 @@ export const Store = {
         type: input.type,
         value: input.value,
         cap: input.type === "percent" ? input.cap : 0,
+        minDepositPkr,
         audience: input.audience,
         startAt,
         endAt,
         limit: input.limit,
-        perUser: 1,
+        perUser,
         baseUsed: 0,
+        usedCount: 0,
         paused: false,
       });
       await this.addAudit(actor.name, actor.role, "promo", "Created promo code", created._id, code);
@@ -981,6 +1171,7 @@ export const Store = {
           type: created.type,
           value: created.value,
           cap: created.cap,
+          minDepositPkr: created.minDepositPkr ?? 0,
           audience: created.audience,
           startAt: created.startAt.toISOString(),
           endAt: created.endAt.toISOString(),
@@ -1001,11 +1192,12 @@ export const Store = {
       type: input.type,
       value: input.value,
       cap: input.type === "percent" ? input.cap : 0,
+      minDepositPkr,
       audience: input.audience,
       startAt: startAt.toISOString(),
       endAt: endAt.toISOString(),
       limit: input.limit,
-      perUser: 1,
+      perUser,
       baseUsed: 0,
       paused: false,
     };
@@ -1034,7 +1226,11 @@ export const Store = {
     return list.find((x) => x.id === id) ?? null;
   },
 
-  async checkPromoCode(codeInput: string, userId: string): Promise<{ ok: boolean; message: string; promo?: PromoDTO }> {
+  async checkPromoCode(
+    codeInput: string,
+    userId: string,
+    depositAmountPkr?: number
+  ): Promise<{ ok: boolean; message: string; promo?: PromoDTO; bonusPaisa?: number }> {
     const code = codeInput.trim().toUpperCase();
     const promos = await this.listPromos();
     const promo = promos.find((p) => p.code === code);
@@ -1045,20 +1241,73 @@ export const Store = {
     if (now > new Date(promo.endAt).getTime()) return { ok: false, message: "This promo code has expired.", promo };
     if (promo.used >= promo.limit) return { ok: false, message: "Redemption limit reached.", promo };
 
-    const users = await this.listUsers();
+    const [users, wallet, redemptions] = await Promise.all([
+      this.listUsers(),
+      this.getWallet(userId),
+      this.listPromoRedemptions(userId),
+    ]);
     const user = users.find((u) => u.id === userId);
     if (!user || user.status !== "active") return { ok: false, message: "Active verified account required.", promo };
+
     if (promo.audience === "new" && now - new Date(user.joinedAt).getTime() > 30 * DAY_MS) {
       return { ok: false, message: "Only available for accounts created within the last 30 days.", promo };
+    }
+    if (promo.audience === "depositors" && wallet.totalDepositedPaisa <= 0) {
+      return { ok: false, message: "Only available for members with an approved deposit.", promo };
+    }
+
+    const userUsedCount = redemptions.filter((r) => r.promoId === promo.id).length;
+    if (userUsedCount >= promo.perUser) {
+      return {
+        ok: false,
+        message:
+          promo.perUser === 1
+            ? "You have already redeemed this promo code."
+            : `You have already used this promo code ${userUsedCount}/${promo.perUser} times.`,
+        promo,
+      };
+    }
+
+    if (promo.type === "fixed") {
+      if (promo.minDepositPkr > 0 && wallet.totalDepositedPaisa < promo.minDepositPkr * 100) {
+        return {
+          ok: false,
+          message: `Requires at least PKR ${promo.minDepositPkr.toLocaleString()} in approved deposits to redeem ${promo.code}.`,
+          promo,
+        };
+      }
+      const bonusPaisa = promo.value * 100;
+      return {
+        ok: true,
+        promo,
+        bonusPaisa,
+        message: `${promo.code} is eligible for an instant PKR ${promo.value.toLocaleString()} wallet credit.`,
+      };
+    }
+
+    // Percentage deposit bonus
+    if (depositAmountPkr !== undefined) {
+      if (promo.minDepositPkr > 0 && depositAmountPkr < promo.minDepositPkr) {
+        return {
+          ok: false,
+          message: `Deposit at least PKR ${promo.minDepositPkr.toLocaleString()} to qualify for ${promo.code}.`,
+          promo,
+        };
+      }
+      const bonusPaisa = computePromoBonusPaisa(promo, Math.round(depositAmountPkr * 100));
+      return {
+        ok: true,
+        promo,
+        bonusPaisa,
+        message: `${promo.code} valid: adds +PKR ${(bonusPaisa / 100).toLocaleString()} (${promo.value}%${promo.cap > 0 ? `, cap PKR ${promo.cap}` : ""}) upon deposit approval.`,
+      };
     }
 
     return {
       ok: true,
       promo,
-      message:
-        promo.type === "fixed"
-          ? `${promo.code} is eligible for a PKR ${promo.value} wallet credit.`
-          : `${promo.code} is valid (${promo.value}% boost preview up to PKR ${promo.cap}).`,
+      bonusPaisa: 0,
+      message: `${promo.code} is a ${promo.value}% deposit boost${promo.cap > 0 ? ` (up to PKR ${promo.cap})` : ""}${promo.minDepositPkr > 0 ? ` on deposits >= PKR ${promo.minDepositPkr}` : ""}. Enter it in the Deposit Funds tab to earn bonus on approval.`,
     };
   },
 
@@ -1107,77 +1356,182 @@ export const Store = {
 
     if ((await this.mode()) === "mongodb") {
       const docs = await Models.Giveaway().find().sort({ opensAt: -1 }).lean();
-      return docs.map((g) => ({
-        id: g._id,
-        title: g.title,
-        prize: g.prize,
-        prizeType: g.prizeType,
-        creditAmount: g.creditAmount,
-        icon: g.icon,
-        winnersCount: g.winnersCount,
-        opensAt: g.opensAt.toISOString(),
-        closesAt: g.closesAt.toISOString(),
-        eligibility: g.eligibility,
-        draft: g.draft,
-        entriesCount: g.entries.length,
-        entryUserIds: g.entries.map((e) => e.userId),
-        winnerIds: g.winnerIds,
-        winnerNames: g.winnerIds.map((id) => userNameById.get(id) ?? "Member"),
-        drawnAt: g.drawnAt ? g.drawnAt.toISOString() : null,
-      }));
+      return docs.map((g) => {
+        const activeEntries = (g.entries || []).filter((e) => !e.refundedAt);
+        const ticketCounts: Record<string, number> = {};
+        let ticketsCount = 0;
+        let paidPoolPaisa = 0;
+        for (const e of activeEntries) {
+          const t = Math.max(1, e.tickets ?? 1);
+          ticketsCount += t;
+          paidPoolPaisa += e.paidPaisa ?? 0;
+          ticketCounts[e.userId] = (ticketCounts[e.userId] ?? 0) + t;
+        }
+        const uniqueUsers = Object.keys(ticketCounts);
+        return {
+          id: g._id,
+          title: g.title,
+          prize: g.prize,
+          prizeType: g.prizeType,
+          creditAmount: g.creditAmount,
+          icon: g.icon,
+          winnersCount: g.winnersCount,
+          opensAt: g.opensAt.toISOString(),
+          closesAt: g.closesAt.toISOString(),
+          eligibility: g.eligibility,
+          participationMode: g.participationMode ?? "free",
+          entryFeePkr: g.entryFeePkr ?? 0,
+          minDepositPkr: g.minDepositPkr ?? 0,
+          requireRealDepositBalance: g.requireRealDepositBalance !== false,
+          maxEntries: g.maxEntries ?? 0,
+          maxTicketsPerUser: g.maxTicketsPerUser ?? 1,
+          status: deriveGiveawayStatus(g),
+          draft: g.draft,
+          entriesCount: uniqueUsers.length,
+          ticketsCount,
+          paidPoolPaisa,
+          entryUserIds: uniqueUsers,
+          entryTicketCounts: ticketCounts,
+          winnerIds: g.winnerIds,
+          winnerNames: g.winnerIds.map((id) => userNameById.get(id) ?? "Member"),
+          drawnAt: g.drawnAt ? g.drawnAt.toISOString() : null,
+          cancelledAt: g.cancelledAt ? g.cancelledAt.toISOString() : null,
+          refundedCount: g.refundedCount ?? 0,
+        };
+      });
     }
 
     const sb = await getSandbox();
-    return sb.giveaways.map((g) => ({
-      ...g,
-      entriesCount: g.entryUserIds.length,
-      winnerNames: g.winnerIds.map((id) => userNameById.get(id) ?? "Member"),
-    }));
+    return sb.giveaways.map((g) => {
+      const recs = (g.entryRecords ?? g.entryUserIds.map((uid) => ({ id: uid, userId: uid, tickets: 1, paidPaisa: 0, refundedAt: null, enteredAt: g.opensAt }))).filter(
+        (e) => !e.refundedAt
+      );
+      const ticketCounts: Record<string, number> = {};
+      let ticketsCount = 0;
+      let paidPoolPaisa = 0;
+      for (const e of recs) {
+        const t = Math.max(1, e.tickets ?? 1);
+        ticketsCount += t;
+        paidPoolPaisa += e.paidPaisa ?? 0;
+        ticketCounts[e.userId] = (ticketCounts[e.userId] ?? 0) + t;
+      }
+      const uniqueUsers = Object.keys(ticketCounts);
+      return {
+        ...g,
+        participationMode: g.participationMode ?? "free",
+        entryFeePkr: g.entryFeePkr ?? 0,
+        minDepositPkr: g.minDepositPkr ?? 0,
+        requireRealDepositBalance: g.requireRealDepositBalance !== false,
+        maxEntries: g.maxEntries ?? 0,
+        maxTicketsPerUser: g.maxTicketsPerUser ?? 1,
+        status: deriveGiveawayStatus(g),
+        entriesCount: uniqueUsers.length,
+        ticketsCount,
+        paidPoolPaisa,
+        entryUserIds: uniqueUsers,
+        entryTicketCounts: ticketCounts,
+        winnerNames: g.winnerIds.map((id) => userNameById.get(id) ?? "Member"),
+        cancelledAt: g.cancelledAt ?? null,
+        refundedCount: g.refundedCount ?? 0,
+      };
+    });
   },
 
   async createGiveaway(
-    input: { title: string; prize: string; winnersCount: number; daysOpen: number; draft: boolean },
+    input: {
+      title: string;
+      prize: string;
+      prizeType?: "item" | "credit";
+      creditAmount?: number;
+      winnersCount: number;
+      daysOpen: number;
+      draft: boolean;
+      eligibility?: "all" | "active30";
+      participationMode?: "free" | "deposit_qualified" | "paid_balance";
+      entryFeePkr?: number;
+      minDepositPkr?: number;
+      requireRealDepositBalance?: boolean;
+      maxEntries?: number;
+      maxTicketsPerUser?: number;
+    },
     actor: { name: string; role: string }
   ): Promise<GiveawayDTO> {
     const now = Date.now();
     const opensAt = new Date(now);
     const closesAt = new Date(now + input.daysOpen * DAY_MS);
+    const prizeType = input.prizeType ?? "item";
+    const creditAmount = prizeType === "credit" ? Math.max(0, Math.round(input.creditAmount ?? 0)) : 0;
+    const participationMode = input.participationMode ?? "free";
+    const entryFeePkr = participationMode === "paid_balance" ? Math.max(10, Math.round(input.entryFeePkr ?? 0)) : 0;
+    const minDepositPkr =
+      participationMode === "deposit_qualified"
+        ? Math.max(100, Math.round(input.minDepositPkr ?? 100))
+        : participationMode === "paid_balance"
+          ? Math.max(0, Math.round(input.minDepositPkr ?? 0))
+          : 0;
+    const requireRealDepositBalance =
+      participationMode === "paid_balance" ? input.requireRealDepositBalance !== false : false;
+    const maxEntries = Math.max(0, Math.round(input.maxEntries ?? 0));
+    const maxTicketsPerUser = Math.max(1, Math.min(20, Math.round(input.maxTicketsPerUser ?? 1)));
+    const status: GiveawayDTO["status"] = input.draft ? "draft" : "open";
+    const eligibility = input.eligibility ?? "all";
 
     if ((await this.mode()) === "mongodb") {
       const created = await Models.Giveaway().create({
         _id: `G-${Date.now().toString().slice(-5)}`,
         title: input.title.trim(),
         prize: input.prize.trim(),
-        prizeType: "item",
-        creditAmount: 0,
-        icon: "gift",
+        prizeType,
+        creditAmount,
+        icon: prizeType === "credit" ? "wallet" : "gift",
         winnersCount: input.winnersCount,
         opensAt,
         closesAt,
-        eligibility: "all",
+        eligibility,
+        participationMode,
+        entryFeePkr,
+        minDepositPkr,
+        requireRealDepositBalance,
+        maxEntries,
+        maxTicketsPerUser,
+        status,
         draft: input.draft,
         entries: [],
         winnerIds: [],
         drawnAt: null,
+        cancelledAt: null,
+        refundedCount: 0,
       });
-      await this.addAudit(actor.name, actor.role, "give", "Created giveaway", created._id, created.title);
+      await this.addAudit(actor.name, actor.role, "give", "Created giveaway", created._id, `${created.title} (${participationMode})`);
       return {
         id: created._id,
         title: created.title,
         prize: created.prize,
-        prizeType: created.prizeType,
-        creditAmount: 0,
+        prizeType,
+        creditAmount,
         icon: created.icon,
         winnersCount: created.winnersCount,
         opensAt: created.opensAt.toISOString(),
         closesAt: created.closesAt.toISOString(),
-        eligibility: created.eligibility,
+        eligibility,
+        participationMode,
+        entryFeePkr,
+        minDepositPkr,
+        requireRealDepositBalance,
+        maxEntries,
+        maxTicketsPerUser,
+        status,
         draft: created.draft,
         entriesCount: 0,
+        ticketsCount: 0,
+        paidPoolPaisa: 0,
         entryUserIds: [],
+        entryTicketCounts: {},
         winnerIds: [],
         winnerNames: [],
         drawnAt: null,
+        cancelledAt: null,
+        refundedCount: 0,
       };
     }
 
@@ -1186,43 +1540,301 @@ export const Store = {
       id: nextSeq(sb, "g", "G-"),
       title: input.title.trim(),
       prize: input.prize.trim(),
-      prizeType: "item",
-      creditAmount: 0,
-      icon: "gift",
+      prizeType,
+      creditAmount,
+      icon: prizeType === "credit" ? "wallet" : "gift",
       winnersCount: input.winnersCount,
       opensAt: opensAt.toISOString(),
       closesAt: closesAt.toISOString(),
-      eligibility: "all",
+      eligibility,
+      participationMode,
+      entryFeePkr,
+      minDepositPkr,
+      requireRealDepositBalance,
+      maxEntries,
+      maxTicketsPerUser,
+      status,
       draft: input.draft,
       entryUserIds: [],
+      entryRecords: [],
       winnerIds: [],
       drawnAt: null,
+      cancelledAt: null,
+      refundedCount: 0,
     };
     sb.giveaways.unshift(item);
-    await this.addAudit(actor.name, actor.role, "give", "Created giveaway", item.id, item.title);
-    return { ...item, entriesCount: 0, winnerNames: [] };
+    await this.addAudit(actor.name, actor.role, "give", "Created giveaway", item.id, `${item.title} (${participationMode})`);
+    return {
+      ...item,
+      entriesCount: 0,
+      ticketsCount: 0,
+      paidPoolPaisa: 0,
+      entryTicketCounts: {},
+      winnerNames: [],
+    };
   },
 
-  async enterFreeGiveaway(giveawayId: string, userId: string): Promise<{ ok: boolean; message: string }> {
-    const giveaways = await this.listGiveaways();
+  async enterGiveaway(
+    giveawayId: string,
+    userId: string,
+    ticketsRequested = 1
+  ): Promise<{ ok: boolean; message: string; wallet?: WalletDTO }> {
+    const tickets = Math.max(1, Math.min(20, Math.round(ticketsRequested || 1)));
+    const [giveaways, users, wallet] = await Promise.all([
+      this.listGiveaways(),
+      this.listUsers(),
+      this.getWallet(userId),
+    ]);
     const g = giveaways.find((x) => x.id === giveawayId);
-    if (!g || g.draft || g.drawnAt) return { ok: false, message: "Giveaway is not open for entries." };
-    if (Date.now() > new Date(g.closesAt).getTime()) return { ok: false, message: "Entries are closed." };
-    if (g.entryUserIds.includes(userId)) return { ok: false, message: "You are already entered in this free draw." };
+    if (!g || g.draft || g.drawnAt || g.cancelledAt || g.status === "closed" || g.status === "cancelled") {
+      return { ok: false, message: "Giveaway is not open for entries." };
+    }
+    const now = Date.now();
+    if (now > new Date(g.closesAt).getTime()) return { ok: false, message: "Entries are closed." };
+
+    const user = users.find((u) => u.id === userId);
+    if (!user || user.status !== "active") {
+      return { ok: false, message: "Active verified account required." };
+    }
+
+    if (g.eligibility === "active30") {
+      const recentlyJoined = now - new Date(user.joinedAt).getTime() <= 30 * DAY_MS;
+      if (!recentlyJoined && wallet.totalDepositedPaisa <= 0) {
+        return {
+          ok: false,
+          message: "Requires an approved deposit or account joined within the last 30 days.",
+        };
+      }
+    }
+
+    if (g.participationMode === "deposit_qualified") {
+      if (wallet.totalDepositedPaisa < g.minDepositPkr * 100) {
+        return {
+          ok: false,
+          message: `Requires at least PKR ${g.minDepositPkr.toLocaleString()} in approved deposits to qualify (your deposit balance stays untouched).`,
+        };
+      }
+    }
+
+    const costPaisa = g.participationMode === "paid_balance" ? Math.round(g.entryFeePkr * 100) * tickets : 0;
+    if (g.participationMode === "paid_balance") {
+      if (g.requireRealDepositBalance) {
+        const minRealPaisa = Math.max(costPaisa, g.minDepositPkr * 100);
+        if (wallet.totalDepositedPaisa < minRealPaisa) {
+          return {
+            ok: false,
+            message: `Requires at least PKR ${Math.ceil(minRealPaisa / 100).toLocaleString()} in approved deposits to participate.`,
+          };
+        }
+      }
+      if (wallet.balancePaisa < costPaisa) {
+        return {
+          ok: false,
+          message: `Insufficient balance: need PKR ${Math.ceil(costPaisa / 100).toLocaleString()} to enter. Deposit funds first.`,
+        };
+      }
+    }
 
     if ((await this.mode()) === "mongodb") {
-      await Models.Giveaway().updateOne(
-        { _id: giveawayId, "entries.userId": { $ne: userId } },
-        { $push: { entries: { userId, enteredAt: new Date() } } }
-      );
-      return { ok: true, message: "Free entry recorded." };
+      const session = await mongoose.startSession();
+      try {
+        let out: { ok: boolean; message: string; wallet?: WalletDTO } = {
+          ok: false,
+          message: "Could not enter giveaway.",
+        };
+        await session.withTransaction(async () => {
+          const entryId = `GE-${Date.now()}-${crypto.randomInt(10, 99)}`;
+          const nowDate = new Date();
+          const doc = await Models.Giveaway().findOneAndUpdate(
+            {
+              _id: giveawayId,
+              draft: false,
+              drawnAt: null,
+              cancelledAt: null,
+              closesAt: { $gte: nowDate },
+            },
+            { $set: { icon: g.icon } },
+            { new: true, session }
+          );
+          if (!doc || doc.status === "closed" || doc.status === "cancelled") {
+            throw new TxReject("Giveaway is not open for entries.");
+          }
+
+          const activeEntries = (doc.entries || []).filter((e) => !e.refundedAt);
+          const totalActiveTickets = activeEntries.reduce((acc, e) => acc + Math.max(1, e.tickets ?? 1), 0);
+          const maxEntries = doc.maxEntries ?? 0;
+          if (maxEntries > 0 && totalActiveTickets + tickets > maxEntries) {
+            throw new TxReject("Maximum giveaway ticket pool reached.");
+          }
+          const userTickets = activeEntries
+            .filter((e) => e.userId === userId)
+            .reduce((acc, e) => acc + Math.max(1, e.tickets ?? 1), 0);
+          const maxPerUser = doc.maxTicketsPerUser ?? 1;
+          if (userTickets + tickets > maxPerUser) {
+            throw new TxReject(
+              maxPerUser === 1
+                ? "You are already entered in this draw."
+                : `Ticket limit reached (${userTickets}/${maxPerUser} tickets).`
+            );
+          }
+
+          let updatedWallet: WalletDTO | undefined;
+          let ledId = "";
+          if (costPaisa > 0) {
+            const w = await Models.Wallet().findOneAndUpdate(
+              { _id: userId, balancePaisa: { $gte: costPaisa } },
+              { $inc: { balancePaisa: -costPaisa }, $set: { updatedAt: nowDate } },
+              { new: true, session }
+            );
+            if (!w) {
+              throw new TxReject("Insufficient wallet balance. Deposit funds first.");
+            }
+            if ((doc.requireRealDepositBalance ?? true) && w.totalDepositedPaisa < Math.max(costPaisa, (doc.minDepositPkr ?? 0) * 100)) {
+              throw new TxReject("Requires approved real deposits to enter this draw.");
+            }
+            ledId = `LED-${Date.now()}-${crypto.randomInt(100, 999)}`;
+            await Models.LedgerEntry().create(
+              [
+                {
+                  _id: ledId,
+                  userId,
+                  kind: "giveaway_entry",
+                  amountPaisa: -costPaisa,
+                  balanceAfterPaisa: w.balancePaisa,
+                  referenceId: doc._id,
+                  idempotencyKey: `gwent:${doc._id}:${entryId}`,
+                  description: `Giveaway entry: ${doc.title} (${tickets} ticket${tickets > 1 ? "s" : ""})`,
+                },
+              ],
+              { session }
+            );
+            updatedWallet = toWalletDTO(w);
+          }
+
+          await Models.Giveaway().updateOne(
+            { _id: doc._id },
+            {
+              $push: {
+                entries: {
+                  _id: entryId,
+                  userId,
+                  tickets,
+                  paidPaisa: costPaisa,
+                  ledgerEntryId: ledId,
+                  refundedAt: null,
+                  enteredAt: nowDate,
+                },
+              },
+            },
+            { session }
+          );
+
+          out = {
+            ok: true,
+            message:
+              costPaisa > 0
+                ? `Entered ${doc.title} (${tickets} ticket${tickets > 1 ? "s" : ""}, PKR ${(costPaisa / 100).toLocaleString()} debited).`
+                : g.participationMode === "deposit_qualified"
+                  ? `Deposit-qualified entry recorded for ${doc.title}!`
+                  : "Free entry recorded.",
+            ...(updatedWallet ? { wallet: updatedWallet } : {}),
+          };
+        });
+        return out;
+      } catch (err) {
+        if (err instanceof TxReject) {
+          return { ok: false, message: err.message };
+        }
+        throw err;
+      } finally {
+        await session.endSession();
+      }
     }
 
     const sb = await getSandbox();
     const target = sb.giveaways.find((x) => x.id === giveawayId);
-    if (!target) return { ok: false, message: "Giveaway not found." };
-    target.entryUserIds.push(userId);
-    return { ok: true, message: "Free entry recorded." };
+    if (!target || target.draft || target.drawnAt || target.cancelledAt || target.status === "closed") {
+      return { ok: false, message: "Giveaway is not open for entries." };
+    }
+    if (!target.entryRecords) {
+      target.entryRecords = target.entryUserIds.map((uid) => ({
+        id: `GE-OLD-${uid}`,
+        userId: uid,
+        tickets: 1,
+        paidPaisa: 0,
+        refundedAt: null,
+        enteredAt: target.opensAt,
+      }));
+    }
+    const activeRecs = target.entryRecords.filter((e) => !e.refundedAt);
+    const totalActive = activeRecs.reduce((acc, e) => acc + Math.max(1, e.tickets ?? 1), 0);
+    if ((target.maxEntries ?? 0) > 0 && totalActive + tickets > (target.maxEntries ?? 0)) {
+      return { ok: false, message: "Maximum giveaway ticket pool reached." };
+    }
+    const userTickets = activeRecs
+      .filter((e) => e.userId === userId)
+      .reduce((acc, e) => acc + Math.max(1, e.tickets ?? 1), 0);
+    const maxPerUser = target.maxTicketsPerUser ?? 1;
+    if (userTickets + tickets > maxPerUser) {
+      return {
+        ok: false,
+        message:
+          maxPerUser === 1
+            ? "You are already entered in this draw."
+            : `Ticket limit reached (${userTickets}/${maxPerUser} tickets).`,
+      };
+    }
+
+    let updatedWallet: WalletDTO | undefined;
+    let ledId = "";
+    const entryId = nextSeq(sb, "ge", "GE-");
+    if (costPaisa > 0) {
+      const w = await this.getWallet(userId);
+      if (w.balancePaisa < costPaisa) {
+        return { ok: false, message: "Insufficient wallet balance. Deposit funds first." };
+      }
+      w.balancePaisa -= costPaisa;
+      w.updatedAt = new Date().toISOString();
+      sb.wallets.set(userId, w);
+      ledId = nextSeq(sb, "led", "LED-");
+      sb.ledger.unshift({
+        id: ledId,
+        userId,
+        kind: "giveaway_entry",
+        amountPaisa: -costPaisa,
+        balanceAfterPaisa: w.balancePaisa,
+        referenceId: target.id,
+        idempotencyKey: `gwent:${target.id}:${entryId}`,
+        description: `Giveaway entry: ${target.title} (${tickets} ticket${tickets > 1 ? "s" : ""})`,
+        createdAt: new Date().toISOString(),
+      });
+      updatedWallet = { ...w };
+    }
+
+    target.entryRecords.push({
+      id: entryId,
+      userId,
+      tickets,
+      paidPaisa: costPaisa,
+      ledgerEntryId: ledId,
+      refundedAt: null,
+      enteredAt: new Date().toISOString(),
+    });
+    if (!target.entryUserIds.includes(userId)) target.entryUserIds.push(userId);
+    return {
+      ok: true,
+      message:
+        costPaisa > 0
+          ? `Entered ${target.title} (${tickets} ticket${tickets > 1 ? "s" : ""}, PKR ${(costPaisa / 100).toLocaleString()} debited).`
+          : g.participationMode === "deposit_qualified"
+            ? `Deposit-qualified entry recorded for ${target.title}!`
+            : "Free entry recorded.",
+      ...(updatedWallet ? { wallet: updatedWallet } : {}),
+    };
+  },
+
+  async enterFreeGiveaway(giveawayId: string, userId: string): Promise<{ ok: boolean; message: string }> {
+    return this.enterGiveaway(giveawayId, userId, 1);
   },
 
   async drawGiveawayWinners(
@@ -1232,37 +1844,288 @@ export const Store = {
     const list = await this.listGiveaways();
     const g = list.find((x) => x.id === giveawayId);
     if (!g) return { ok: false, error: "Giveaway not found." };
-    if (g.drawnAt) return { ok: false, error: "Winners already drawn." };
+    if (g.drawnAt || g.status === "drawn") return { ok: false, error: "Winners already drawn." };
+    if (g.status === "cancelled" || g.cancelledAt) return { ok: false, error: "Cancelled giveaway cannot be drawn." };
     if (g.entryUserIds.length < g.winnersCount) {
-      return { ok: false, error: `Need at least ${g.winnersCount} entry/entries to draw.` };
-    }
-
-    const pool = [...g.entryUserIds];
-    const winners: string[] = [];
-    while (winners.length < g.winnersCount && pool.length > 0) {
-      const idx = crypto.randomInt(0, pool.length);
-      winners.push(pool.splice(idx, 1)[0]!);
+      return { ok: false, error: `Need at least ${g.winnersCount} unique entrant(s) to draw.` };
     }
 
     const drawnAt = new Date();
     if ((await this.mode()) === "mongodb") {
-      await Models.Giveaway().updateOne(
-        { _id: giveawayId },
-        { $set: { winnerIds: winners, drawnAt, draft: false } }
-      );
-    } else {
-      const sb = await getSandbox();
-      const target = sb.giveaways.find((x) => x.id === giveawayId);
-      if (target) {
-        target.winnerIds = winners;
-        target.drawnAt = drawnAt.toISOString();
-        target.draft = false;
+      const session = await mongoose.startSession();
+      try {
+        await session.withTransaction(async () => {
+          const doc = await Models.Giveaway().findOneAndUpdate(
+            { _id: giveawayId, drawnAt: null, cancelledAt: null },
+            { $set: { draft: false, status: "drawn", drawnAt } },
+            { new: true, session }
+          );
+          if (!doc) throw new TxReject("Giveaway not found or already drawn/cancelled.");
+
+          const activeEntries = (doc.entries || []).filter((e) => !e.refundedAt);
+          const pool: string[] = [];
+          for (const e of activeEntries) {
+            const t = Math.max(1, e.tickets ?? 1);
+            for (let i = 0; i < t; i++) pool.push(e.userId);
+          }
+
+          const uniqueIds = new Set(pool);
+          if (uniqueIds.size < doc.winnersCount) {
+            throw new TxReject(`Need at least ${doc.winnersCount} unique entrant(s) to draw.`);
+          }
+
+          let remaining = [...pool];
+          const winners: string[] = [];
+          while (winners.length < doc.winnersCount && remaining.length > 0) {
+            const idx = crypto.randomInt(0, remaining.length);
+            const chosen = remaining[idx]!;
+            winners.push(chosen);
+            remaining = remaining.filter((id) => id !== chosen);
+          }
+
+          await Models.Giveaway().updateOne({ _id: doc._id }, { $set: { winnerIds: winners } }, { session });
+
+          const prizePaisa = doc.prizeType === "credit" && doc.creditAmount > 0 ? Math.round(doc.creditAmount * 100) : 0;
+          if (prizePaisa > 0) {
+            for (const winnerId of winners) {
+              const w = await Models.Wallet().findByIdAndUpdate(
+                winnerId,
+                {
+                  $inc: { balancePaisa: prizePaisa, totalWonPaisa: prizePaisa },
+                  $set: { updatedAt: drawnAt },
+                  $setOnInsert: { heldPaisa: 0, totalDepositedPaisa: 0, totalWithdrawnPaisa: 0, totalPromoCreditedPaisa: 0 },
+                },
+                { upsert: true, new: true, session }
+              );
+              await Models.LedgerEntry().create(
+                [
+                  {
+                    _id: `LED-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`,
+                    userId: winnerId,
+                    kind: "giveaway",
+                    amountPaisa: prizePaisa,
+                    balanceAfterPaisa: w!.balancePaisa,
+                    referenceId: doc._id,
+                    idempotencyKey: `gwwin:${doc._id}:${winnerId}`,
+                    description: `Giveaway prize won: ${doc.title} (+PKR ${(prizePaisa / 100).toFixed(0)})`,
+                  },
+                ],
+                { session }
+              );
+            }
+          }
+
+          await Models.AuditLog().create(
+            [
+              {
+                _id: `L-${Date.now()}-${crypto.randomInt(10, 99)}`,
+                actorName: actor.name,
+                actorRole: actor.role,
+                type: "give",
+                action: "Drew giveaway winners",
+                target: doc._id,
+                detail: `${winners.join(", ")}${prizePaisa > 0 ? ` · Credited PKR ${(prizePaisa / 100).toFixed(0)} each` : ""}`,
+              },
+            ],
+            { session }
+          );
+        });
+      } catch (err) {
+        if (err instanceof TxReject) return { ok: false, error: err.message };
+        throw err;
+      } finally {
+        await session.endSession();
+      }
+      const updated = (await this.listGiveaways()).find((x) => x.id === giveawayId)!;
+      return { ok: true, giveaway: updated };
+    }
+
+    const sb = await getSandbox();
+    const target = sb.giveaways.find((x) => x.id === giveawayId);
+    if (!target || target.drawnAt || target.cancelledAt) return { ok: false, error: "Giveaway cannot be drawn." };
+    const activeRecs = (target.entryRecords ?? target.entryUserIds.map((uid) => ({ userId: uid, tickets: 1, refundedAt: null }))).filter(
+      (e) => !e.refundedAt
+    );
+    const pool: string[] = [];
+    for (const e of activeRecs) {
+      const t = Math.max(1, e.tickets ?? 1);
+      for (let i = 0; i < t; i++) pool.push(e.userId);
+    }
+    if (new Set(pool).size < target.winnersCount) {
+      return { ok: false, error: `Need at least ${target.winnersCount} unique entrant(s) to draw.` };
+    }
+    let remaining = [...pool];
+    const winners: string[] = [];
+    while (winners.length < target.winnersCount && remaining.length > 0) {
+      const idx = crypto.randomInt(0, remaining.length);
+      const chosen = remaining[idx]!;
+      winners.push(chosen);
+      remaining = remaining.filter((uid) => uid !== chosen);
+    }
+    target.winnerIds = winners;
+    target.drawnAt = drawnAt.toISOString();
+    target.status = "drawn";
+    target.draft = false;
+
+    const prizePaisa = target.prizeType === "credit" && target.creditAmount > 0 ? Math.round(target.creditAmount * 100) : 0;
+    if (prizePaisa > 0) {
+      for (const winnerId of winners) {
+        const w = await this.getWallet(winnerId);
+        w.balancePaisa += prizePaisa;
+        w.totalWonPaisa = (w.totalWonPaisa ?? 0) + prizePaisa;
+        w.updatedAt = drawnAt.toISOString();
+        sb.wallets.set(winnerId, w);
+        sb.ledger.unshift({
+          id: nextSeq(sb, "led", "LED-"),
+          userId: winnerId,
+          kind: "giveaway",
+          amountPaisa: prizePaisa,
+          balanceAfterPaisa: w.balancePaisa,
+          referenceId: target.id,
+          idempotencyKey: `gwwin:${target.id}:${winnerId}`,
+          description: `Giveaway prize won: ${target.title} (+PKR ${(prizePaisa / 100).toFixed(0)})`,
+          createdAt: drawnAt.toISOString(),
+        });
       }
     }
 
-    await this.addAudit(actor.name, actor.role, "give", "Drew giveaway winners", giveawayId, winners.join(", "));
+    await this.addAudit(
+      actor.name,
+      actor.role,
+      "give",
+      "Drew giveaway winners",
+      giveawayId,
+      `${winners.join(", ")}${prizePaisa > 0 ? ` · Credited PKR ${(prizePaisa / 100).toFixed(0)} each` : ""}`
+    );
     const updated = (await this.listGiveaways()).find((x) => x.id === giveawayId)!;
     return { ok: true, giveaway: updated };
+  },
+
+  async cancelGiveawayAndRefund(
+    giveawayId: string,
+    actor: { name: string; role: string }
+  ): Promise<{ ok: true; refundedEntries: number; refundedPaisa: number } | { ok: false; error: string }> {
+    const nowDate = new Date();
+    if ((await this.mode()) === "mongodb") {
+      const session = await mongoose.startSession();
+      try {
+        let refundedEntries = 0;
+        let refundedPaisa = 0;
+        await session.withTransaction(async () => {
+          const g = await Models.Giveaway()
+            .findOneAndUpdate(
+              { _id: giveawayId, drawnAt: null, cancelledAt: null },
+              { $set: { status: "cancelled", cancelledAt: nowDate, draft: false } },
+              { new: true, session }
+            )
+            .lean();
+          if (!g) throw new TxReject("Giveaway not found or already drawn/cancelled.");
+
+          const nextEntries = (g.entries || []).map((e) => ({ ...e }));
+          for (let i = 0; i < nextEntries.length; i++) {
+            const entry = nextEntries[i]!;
+            const paid = entry.paidPaisa ?? 0;
+            if (paid > 0 && !entry.refundedAt) {
+              const w = await Models.Wallet().findByIdAndUpdate(
+                entry.userId,
+                {
+                  $inc: { balancePaisa: paid },
+                  $set: { updatedAt: nowDate },
+                  $setOnInsert: { heldPaisa: 0, totalDepositedPaisa: 0, totalWithdrawnPaisa: 0, totalWonPaisa: 0, totalPromoCreditedPaisa: 0 },
+                },
+                { upsert: true, new: true, session }
+              );
+              await Models.LedgerEntry().create(
+                [
+                  {
+                    _id: `LED-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`,
+                    userId: entry.userId,
+                    kind: "giveaway_refund",
+                    amountPaisa: paid,
+                    balanceAfterPaisa: w!.balancePaisa,
+                    referenceId: g._id,
+                    idempotencyKey: `gwref:${g._id}:${entry._id || i}`,
+                    description: `Refunded cancelled giveaway entry: ${g.title}`,
+                  },
+                ],
+                { session }
+              );
+              entry.refundedAt = nowDate;
+              refundedEntries += 1;
+              refundedPaisa += paid;
+            }
+          }
+
+          await Models.Giveaway().updateOne(
+            { _id: g._id },
+            { $set: { entries: nextEntries, refundedCount: (g.refundedCount ?? 0) + refundedEntries } },
+            { session }
+          );
+
+          await Models.AuditLog().create(
+            [
+              {
+                _id: `L-${Date.now()}-${crypto.randomInt(10, 99)}`,
+                actorName: actor.name,
+                actorRole: actor.role,
+                type: "give",
+                action: "Cancelled and refunded giveaway",
+                target: g._id,
+                detail: `${g.title} · ${refundedEntries} refunded (PKR ${(refundedPaisa / 100).toFixed(0)})`,
+              },
+            ],
+            { session }
+          );
+        });
+        return { ok: true, refundedEntries, refundedPaisa };
+      } catch (err) {
+        if (err instanceof TxReject) return { ok: false, error: err.message };
+        throw err;
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    const sb = await getSandbox();
+    const g = sb.giveaways.find((x) => x.id === giveawayId);
+    if (!g || g.drawnAt || g.cancelledAt) return { ok: false, error: "Giveaway not found or already drawn/cancelled." };
+    let refundedEntries = 0;
+    let refundedPaisa = 0;
+    for (const entry of g.entryRecords ?? []) {
+      if (entry.paidPaisa > 0 && !entry.refundedAt) {
+        const w = await this.getWallet(entry.userId);
+        w.balancePaisa += entry.paidPaisa;
+        w.updatedAt = nowDate.toISOString();
+        sb.wallets.set(entry.userId, w);
+        sb.ledger.unshift({
+          id: nextSeq(sb, "led", "LED-"),
+          userId: entry.userId,
+          kind: "giveaway_refund",
+          amountPaisa: entry.paidPaisa,
+          balanceAfterPaisa: w.balancePaisa,
+          referenceId: g.id,
+          idempotencyKey: `gwref:${g.id}:${entry.id}`,
+          description: `Refunded cancelled giveaway entry: ${g.title}`,
+          createdAt: nowDate.toISOString(),
+        });
+        entry.refundedAt = nowDate.toISOString();
+        refundedEntries += 1;
+        refundedPaisa += entry.paidPaisa;
+      }
+    }
+    g.status = "cancelled";
+    g.cancelledAt = nowDate.toISOString();
+    g.draft = false;
+    g.refundedCount = (g.refundedCount ?? 0) + refundedEntries;
+    await this.addAudit(
+      actor.name,
+      actor.role,
+      "give",
+      "Cancelled and refunded giveaway",
+      g.id,
+      `${g.title} · ${refundedEntries} refunded (PKR ${(refundedPaisa / 100).toFixed(0)})`
+    );
+    return { ok: true, refundedEntries, refundedPaisa };
   },
 
   async listAnnouncements(onlyPublished = false): Promise<AnnouncementDTO[]> {
@@ -1688,6 +2551,7 @@ export const Store = {
     sb.wallets.delete(id);
     sb.giveaways.forEach((g) => {
       g.entryUserIds = g.entryUserIds.filter((uid) => uid !== id);
+      if (g.entryRecords) g.entryRecords = g.entryRecords.filter((e) => e.userId !== id);
       g.winnerIds = g.winnerIds.filter((uid) => uid !== id);
     });
     await this.addAudit(actor.name, actor.role, "user", "Deleted account", id, u.name);
@@ -1852,14 +2716,7 @@ export const Store = {
         },
         { upsert: true, new: true }
       ).lean();
-      return {
-        userId: doc!._id,
-        balancePaisa: doc!.balancePaisa,
-        heldPaisa: doc!.heldPaisa,
-        totalDepositedPaisa: doc!.totalDepositedPaisa,
-        totalWithdrawnPaisa: doc!.totalWithdrawnPaisa,
-        updatedAt: doc!.updatedAt.toISOString(),
-      };
+      return toWalletDTO(doc!);
     }
     const sb = await getSandbox();
     let w = sb.wallets.get(userId);
@@ -1870,6 +2727,8 @@ export const Store = {
         heldPaisa: 0,
         totalDepositedPaisa: 0,
         totalWithdrawnPaisa: 0,
+        totalWonPaisa: 0,
+        totalPromoCreditedPaisa: 0,
         updatedAt: new Date().toISOString(),
       };
       sb.wallets.set(userId, w);
@@ -1882,14 +2741,7 @@ export const Store = {
       const docs = await Models.Wallet().find().lean();
       const map: Record<string, WalletDTO> = {};
       for (const w of docs) {
-        map[w._id] = {
-          userId: w._id,
-          balancePaisa: w.balancePaisa,
-          heldPaisa: w.heldPaisa,
-          totalDepositedPaisa: w.totalDepositedPaisa,
-          totalWithdrawnPaisa: w.totalWithdrawnPaisa,
-          updatedAt: w.updatedAt.toISOString(),
-        };
+        map[w._id] = toWalletDTO(w);
       }
       return map;
     }
@@ -1919,6 +2771,9 @@ export const Store = {
           amountPaisa: d.amountPaisa,
           feePaisa: d.feePaisa,
           netPaisa: d.netPaisa,
+          promoCode: d.promoCode || "",
+          promoId: d.promoId || "",
+          promoBonusPaisa: d.promoBonusPaisa ?? 0,
           receiptPublicId: d.receiptPublicId,
           receiptFormat: d.receiptFormat,
           status: d.status,
@@ -1953,6 +2808,7 @@ export const Store = {
     accountNumber: string;
     txRef: string;
     amountPkr: number;
+    promoCode?: string;
     receiptPublicId: string;
     receiptFormat: string;
   }): Promise<{ ok: true; deposit: DepositDTO } | { ok: false; error: string }> {
@@ -1970,6 +2826,26 @@ export const Store = {
     const netPaisa = Math.max(0, amountPaisa - feePaisa);
     const cleanTxRef = input.txRef.trim().toUpperCase();
 
+    let attachedPromoId = "";
+    let attachedPromoCode = "";
+    let estimatedBonusPaisa = 0;
+    const rawPromo = input.promoCode?.trim().toUpperCase();
+    if (rawPromo) {
+      const check = await this.checkPromoCode(rawPromo, input.userId, amtPkr);
+      if (!check.ok || !check.promo) {
+        return { ok: false, error: check.message };
+      }
+      if (check.promo.type !== "percent") {
+        return {
+          ok: false,
+          error: `${check.promo.code} is an instant wallet voucher — redeem it directly in Promo Centre.`,
+        };
+      }
+      attachedPromoId = check.promo.id;
+      attachedPromoCode = check.promo.code;
+      estimatedBonusPaisa = computePromoBonusPaisa(check.promo, amountPaisa);
+    }
+
     if ((await this.mode()) === "mongodb") {
       const dup = await Models.DepositRequest().exists({ txRef: cleanTxRef });
       if (dup) return { ok: false, error: "A deposit request with that transaction ID already exists." };
@@ -1984,6 +2860,9 @@ export const Store = {
         amountPaisa,
         feePaisa,
         netPaisa,
+        promoCode: attachedPromoCode,
+        promoId: attachedPromoId,
+        promoBonusPaisa: estimatedBonusPaisa,
         receiptPublicId: input.receiptPublicId.trim(),
         receiptFormat: input.receiptFormat.trim().toLowerCase() || "png",
         status: "pending",
@@ -1991,7 +2870,14 @@ export const Store = {
         reviewedBy: "",
         reviewedAt: null,
       });
-      await this.addAudit(input.accountName.trim(), "member", "tx", "Submitted deposit request", doc._id, cleanTxRef);
+      await this.addAudit(
+        input.accountName.trim(),
+        "member",
+        "tx",
+        "Submitted deposit request",
+        doc._id,
+        attachedPromoCode ? `${cleanTxRef} · Promo ${attachedPromoCode}` : cleanTxRef
+      );
       const created = await this.getDepositById(doc._id);
       return { ok: true, deposit: created! };
     }
@@ -2011,6 +2897,9 @@ export const Store = {
       amountPaisa,
       feePaisa,
       netPaisa,
+      promoCode: attachedPromoCode,
+      promoId: attachedPromoId,
+      promoBonusPaisa: estimatedBonusPaisa,
       receiptPublicId: input.receiptPublicId.trim(),
       receiptFormat: input.receiptFormat.trim().toLowerCase() || "png",
       status: "pending",
@@ -2019,7 +2908,14 @@ export const Store = {
       reviewedAt: null,
       createdAt: new Date().toISOString(),
     });
-    await this.addAudit(input.accountName.trim(), "member", "tx", "Submitted deposit request", id, cleanTxRef);
+    await this.addAudit(
+      input.accountName.trim(),
+      "member",
+      "tx",
+      "Submitted deposit request",
+      id,
+      attachedPromoCode ? `${cleanTxRef} · Promo ${attachedPromoCode}` : cleanTxRef
+    );
     return { ok: true, deposit: (await this.getDepositById(id))! };
   },
 
@@ -2048,6 +2944,7 @@ export const Store = {
                 note: cleanNote,
                 reviewedBy: actor.name,
                 reviewedAt: new Date(),
+                ...(decision === "reject" ? { promoBonusPaisa: 0 } : {}),
               },
             },
             { new: true, session }
@@ -2057,13 +2954,14 @@ export const Store = {
             return;
           }
 
+          let appliedBonusPaisa = 0;
           if (decision === "approve") {
-            const wallet = await Models.Wallet().findByIdAndUpdate(
+            let wallet = await Models.Wallet().findByIdAndUpdate(
               dep.userId,
               {
                 $inc: { balancePaisa: dep.netPaisa, totalDepositedPaisa: dep.netPaisa },
                 $set: { updatedAt: new Date() },
-                $setOnInsert: { heldPaisa: 0, totalWithdrawnPaisa: 0 },
+                $setOnInsert: { heldPaisa: 0, totalWithdrawnPaisa: 0, totalWonPaisa: 0, totalPromoCreditedPaisa: 0 },
               },
               { upsert: true, new: true, session }
             );
@@ -2082,6 +2980,87 @@ export const Store = {
               ],
               { session }
             );
+
+            // Apply attached deposit promo bonus atomically inside the same transaction
+            if (dep.promoCode) {
+              const nowDate = new Date();
+              const promoDoc = await Models.PromoCode().findOneAndUpdate(
+                { code: dep.promoCode, paused: false, startAt: { $lte: nowDate }, endAt: { $gte: nowDate } },
+                { $set: { code: dep.promoCode } },
+                { new: true, session }
+              );
+              if (promoDoc && dep.amountPaisa >= (promoDoc.minDepositPkr ?? 0) * 100) {
+                const [totalRed, userRed] = await Promise.all([
+                  Models.PromoRedemption().countDocuments({ promoId: promoDoc._id }).session(session),
+                  Models.PromoRedemption().countDocuments({ promoId: promoDoc._id, userId: dep.userId }).session(session),
+                ]);
+                const totalUsed = (promoDoc.baseUsed ?? 0) + Math.max(promoDoc.usedCount ?? 0, totalRed);
+                if (totalUsed < promoDoc.limit && userRed < promoDoc.perUser) {
+                  appliedBonusPaisa = computePromoBonusPaisa(promoDoc, dep.amountPaisa);
+                  if (appliedBonusPaisa > 0) {
+                    await Models.PromoCode().updateOne(
+                      { _id: promoDoc._id },
+                      { $inc: { usedCount: 1 } },
+                      { session }
+                    );
+                    const bonusWallet = await Models.Wallet().findByIdAndUpdate(
+                      dep.userId,
+                      {
+                        $inc: { balancePaisa: appliedBonusPaisa, totalPromoCreditedPaisa: appliedBonusPaisa },
+                        $set: { updatedAt: new Date() },
+                      },
+                      { new: true, session }
+                    );
+                    const ledBonusId = `LED-${Date.now()}-${crypto.randomInt(100, 999)}`;
+                    const redId = `PR-${Date.now()}-${crypto.randomInt(10, 99)}`;
+                    await Models.PromoRedemption().create(
+                      [
+                        {
+                          _id: redId,
+                          promoId: promoDoc._id,
+                          userId: dep.userId,
+                          amount: Math.round(appliedBonusPaisa / 100),
+                          amountPaisa: appliedBonusPaisa,
+                          depositRequestId: dep._id,
+                          ledgerEntryId: ledBonusId,
+                        },
+                      ],
+                      { session }
+                    );
+                    await Models.LedgerEntry().create(
+                      [
+                        {
+                          _id: ledBonusId,
+                          userId: dep.userId,
+                          kind: "promo",
+                          amountPaisa: appliedBonusPaisa,
+                          balanceAfterPaisa: bonusWallet!.balancePaisa,
+                          referenceId: promoDoc._id,
+                          idempotencyKey: `dep-promo:${dep._id}`,
+                          description: `Deposit promo ${promoDoc.code} (+PKR ${(appliedBonusPaisa / 100).toFixed(0)})`,
+                        },
+                      ],
+                      { session }
+                    );
+                  }
+                }
+              }
+
+              await Models.DepositRequest().updateOne(
+                { _id: dep._id },
+                {
+                  $set: {
+                    promoBonusPaisa: appliedBonusPaisa,
+                    ...(appliedBonusPaisa === 0
+                      ? {
+                          note: `${cleanNote ? `${cleanNote} · ` : ""}Promo ${dep.promoCode} skipped (expired/limit reached)`,
+                        }
+                      : {}),
+                  },
+                },
+                { session }
+              );
+            }
           }
 
           await Models.AuditLog().create(
@@ -2093,7 +3072,7 @@ export const Store = {
                 type: "tx",
                 action: decision === "approve" ? "Approved deposit" : "Rejected deposit",
                 target: dep._id,
-                detail: `${dep.txRef} · PKR ${(dep.netPaisa / 100).toFixed(0)}`,
+                detail: `${dep.txRef} · PKR ${(dep.netPaisa / 100).toFixed(0)}${appliedBonusPaisa > 0 ? ` + Promo PKR ${(appliedBonusPaisa / 100).toFixed(0)}` : ""}`,
               },
             ],
             { session }
@@ -2116,7 +3095,9 @@ export const Store = {
     dep.note = cleanNote;
     dep.reviewedBy = actor.name;
     dep.reviewedAt = new Date().toISOString();
-    if (decision === "approve") {
+    if (decision === "reject") {
+      dep.promoBonusPaisa = 0;
+    } else {
       const w = await this.getWallet(dep.userId);
       w.balancePaisa += dep.netPaisa;
       w.totalDepositedPaisa += dep.netPaisa;
@@ -2133,6 +3114,57 @@ export const Store = {
         description: `Approved deposit ${dep.txRef} (${dep.bankName})`,
         createdAt: new Date().toISOString(),
       });
+
+      let appliedBonusPaisa = 0;
+      if (dep.promoCode) {
+        const promo = sb.promos.find((p) => p.code === dep.promoCode);
+        const now = Date.now();
+        const totalRed = promo ? sb.redemptions.filter((r) => r.promoId === promo.id).length : 0;
+        const userRed = promo ? sb.redemptions.filter((r) => r.promoId === promo.id && r.userId === dep.userId).length : 0;
+        if (
+          promo &&
+          !promo.paused &&
+          now >= new Date(promo.startAt).getTime() &&
+          now <= new Date(promo.endAt).getTime() &&
+          dep.amountPaisa >= (promo.minDepositPkr ?? 0) * 100 &&
+          promo.baseUsed + totalRed < promo.limit &&
+          userRed < promo.perUser
+        ) {
+          appliedBonusPaisa = computePromoBonusPaisa(promo, dep.amountPaisa);
+          if (appliedBonusPaisa > 0) {
+            w.balancePaisa += appliedBonusPaisa;
+            w.totalPromoCreditedPaisa = (w.totalPromoCreditedPaisa ?? 0) + appliedBonusPaisa;
+            w.updatedAt = new Date().toISOString();
+            sb.wallets.set(dep.userId, w);
+            const ledId = nextSeq(sb, "led", "LED-");
+            sb.redemptions.push({
+              id: nextSeq(sb, "r", "PR-"),
+              promoId: promo.id,
+              userId: dep.userId,
+              amount: Math.round(appliedBonusPaisa / 100),
+              amountPaisa: appliedBonusPaisa,
+              depositRequestId: dep.id,
+              ledgerEntryId: ledId,
+              createdAt: new Date().toISOString(),
+            });
+            sb.ledger.unshift({
+              id: ledId,
+              userId: dep.userId,
+              kind: "promo",
+              amountPaisa: appliedBonusPaisa,
+              balanceAfterPaisa: w.balancePaisa,
+              referenceId: promo.id,
+              idempotencyKey: `dep-promo:${dep.id}`,
+              description: `Deposit promo ${promo.code} (+PKR ${(appliedBonusPaisa / 100).toFixed(0)})`,
+              createdAt: new Date().toISOString(),
+            });
+          }
+        }
+        dep.promoBonusPaisa = appliedBonusPaisa;
+        if (appliedBonusPaisa === 0) {
+          dep.note = `${cleanNote ? `${cleanNote} · ` : ""}Promo ${dep.promoCode} skipped`;
+        }
+      }
     }
     await this.addAudit(actor.name, actor.role, "tx", decision === "approve" ? "Approved deposit" : "Rejected deposit", dep.id, dep.txRef);
     return { ok: true, deposit: (await this.getDepositById(dep.id))! };
@@ -2560,14 +3592,7 @@ export const Store = {
           );
           out = {
             ok: true,
-            wallet: {
-              userId: w._id,
-              balancePaisa: w.balancePaisa,
-              heldPaisa: w.heldPaisa,
-              totalDepositedPaisa: w.totalDepositedPaisa,
-              totalWithdrawnPaisa: w.totalWithdrawnPaisa,
-              updatedAt: w.updatedAt.toISOString(),
-            },
+            wallet: toWalletDTO(w),
           };
         });
         return out;
@@ -2613,16 +3638,12 @@ export const Store = {
     if (promo.type !== "fixed") {
       return {
         ok: false,
-        message: `${promo.code} is a ${promo.value}% deposit boost code (up to PKR ${promo.cap}). Submit a deposit and note the code in support/reference.`,
+        message: `${promo.code} is a ${promo.value}% deposit boost code (up to PKR ${promo.cap}). Enter it in the Deposit Funds tab to earn bonus when your deposit is approved.`,
       };
     }
 
     const creditPaisa = promo.value * 100;
     if ((await this.mode()) === "mongodb") {
-      const existingCount = await Models.PromoRedemption().countDocuments({ promoId: promo.id, userId });
-      if (existingCount >= promo.perUser) {
-        return { ok: false, message: "You have already redeemed this promo code." };
-      }
       await this.getWallet(userId);
       const session = await mongoose.startSession();
       try {
@@ -2631,25 +3652,60 @@ export const Store = {
           message: "Could not redeem promo.",
         };
         await session.withTransaction(async () => {
-          const again = await Models.PromoRedemption().countDocuments({ promoId: promo.id, userId }).session(session);
-          if (again >= promo.perUser) {
-            out = { ok: false, message: "You have already redeemed this promo code." };
-            return;
+          const nowDate = new Date();
+          // Acquire document write lock on PromoCode inside the transaction to serialize global limit checks
+          const lockedPromo = await Models.PromoCode().findOneAndUpdate(
+            { _id: promo.id, paused: false, startAt: { $lte: nowDate }, endAt: { $gte: nowDate } },
+            { $inc: { usedCount: 1 } },
+            { new: true, session }
+          );
+          if (!lockedPromo) {
+            throw new TxReject("Promo code is no longer active.");
           }
+
+          const [totalRedBefore, again] = await Promise.all([
+            Models.PromoRedemption().countDocuments({ promoId: promo.id }).session(session),
+            Models.PromoRedemption().countDocuments({ promoId: promo.id, userId }).session(session),
+          ]);
+          if (lockedPromo.baseUsed + totalRedBefore >= lockedPromo.limit) {
+            throw new TxReject("Redemption limit reached.");
+          }
+          if (again >= lockedPromo.perUser) {
+            throw new TxReject(
+              lockedPromo.perUser === 1
+                ? "You have already redeemed this promo code."
+                : `You have already redeemed this code ${again}/${lockedPromo.perUser} times.`
+            );
+          }
+
           const redId = `PR-${Date.now()}-${crypto.randomInt(10, 99)}`;
+          const ledId = `LED-${Date.now()}-${crypto.randomInt(100, 999)}`;
           await Models.PromoRedemption().create(
-            [{ _id: redId, promoId: promo.id, userId, amount: promo.value }],
+            [
+              {
+                _id: redId,
+                promoId: promo.id,
+                userId,
+                amount: promo.value,
+                amountPaisa: creditPaisa,
+                depositRequestId: "",
+                ledgerEntryId: ledId,
+              },
+            ],
             { session }
           );
           const w = await Models.Wallet().findByIdAndUpdate(
             userId,
-            { $inc: { balancePaisa: creditPaisa }, $set: { updatedAt: new Date() } },
+            {
+              $inc: { balancePaisa: creditPaisa, totalPromoCreditedPaisa: creditPaisa },
+              $set: { updatedAt: new Date() },
+            },
             { new: true, session }
           );
           await Models.LedgerEntry().create(
             [
               {
-                _id: `LED-${Date.now()}-${crypto.randomInt(100, 999)}`,
+                _id: ledId,
                 userId,
                 kind: "promo",
                 amountPaisa: creditPaisa,
@@ -2663,42 +3719,51 @@ export const Store = {
           );
           out = {
             ok: true,
-            message: `${promo.code} redeemed! PKR ${promo.value} added to your wallet.`,
+            message: `${promo.code} redeemed! PKR ${promo.value.toLocaleString()} added to your wallet.`,
             creditedPaisa: creditPaisa,
-            wallet: {
-              userId: w!._id,
-              balancePaisa: w!.balancePaisa,
-              heldPaisa: w!.heldPaisa,
-              totalDepositedPaisa: w!.totalDepositedPaisa,
-              totalWithdrawnPaisa: w!.totalWithdrawnPaisa,
-              updatedAt: w!.updatedAt.toISOString(),
-            },
+            wallet: toWalletDTO(w!),
           };
         });
         return out;
+      } catch (err) {
+        if (err instanceof TxReject) {
+          return { ok: false, message: err.message };
+        }
+        throw err;
       } finally {
         await session.endSession();
       }
     }
 
     const sb = await getSandbox();
+    const targetPromo = sb.promos.find((x) => x.id === promo.id);
+    if (!targetPromo) return { ok: false, message: "Code not found." };
+    const totalRed = sb.redemptions.filter((r) => r.promoId === promo.id).length;
+    if (targetPromo.baseUsed + totalRed >= targetPromo.limit) {
+      return { ok: false, message: "Redemption limit reached." };
+    }
     const prior = sb.redemptions.filter((r) => r.promoId === promo.id && r.userId === userId).length;
-    if (prior >= promo.perUser) {
+    if (prior >= targetPromo.perUser) {
       return { ok: false, message: "You have already redeemed this promo code." };
     }
     const w = await this.getWallet(userId);
+    const ledId = nextSeq(sb, "led", "LED-");
     sb.redemptions.push({
       id: nextSeq(sb, "r", "PR-"),
       promoId: promo.id,
       userId,
       amount: promo.value,
+      amountPaisa: creditPaisa,
+      depositRequestId: "",
+      ledgerEntryId: ledId,
       createdAt: new Date().toISOString(),
     });
     w.balancePaisa += creditPaisa;
+    w.totalPromoCreditedPaisa = (w.totalPromoCreditedPaisa ?? 0) + creditPaisa;
     w.updatedAt = new Date().toISOString();
     sb.wallets.set(userId, w);
     sb.ledger.unshift({
-      id: nextSeq(sb, "led", "LED-"),
+      id: ledId,
       userId,
       kind: "promo",
       amountPaisa: creditPaisa,
@@ -2710,7 +3775,7 @@ export const Store = {
     });
     return {
       ok: true,
-      message: `${promo.code} redeemed! PKR ${promo.value} added to your wallet.`,
+      message: `${promo.code} redeemed! PKR ${promo.value.toLocaleString()} added to your wallet.`,
       creditedPaisa: creditPaisa,
       wallet: { ...w },
     };
@@ -2718,11 +3783,26 @@ export const Store = {
 
   async updatePromo(
     id: string,
-    patch: Partial<{ title: string; type: "fixed" | "percent"; value: number; cap: number; audience: "all" | "new"; limit: number }>,
+    patch: Partial<{
+      title: string;
+      type: "fixed" | "percent";
+      value: number;
+      cap: number;
+      minDepositPkr: number;
+      audience: "all" | "new" | "depositors";
+      perUser: number;
+      limit: number;
+      daysValid: number;
+    }>,
     actor: { name: string; role: string }
   ): Promise<PromoDTO | null> {
+    const { daysValid, ...rest } = patch;
+    const dbPatch: Record<string, unknown> = { ...rest };
+    if (daysValid !== undefined) {
+      dbPatch.endAt = new Date(Date.now() + daysValid * DAY_MS);
+    }
     if ((await this.mode()) === "mongodb") {
-      const p = await Models.PromoCode().findByIdAndUpdate(id, { $set: patch }, { new: true });
+      const p = await Models.PromoCode().findByIdAndUpdate(id, { $set: dbPatch }, { new: true });
       if (!p) return null;
       await this.addAudit(actor.name, actor.role, "promo", "Edited promo code", p._id, p.code);
       return (await this.listPromos()).find((x) => x.id === id) ?? null;
@@ -2730,7 +3810,10 @@ export const Store = {
     const sb = await getSandbox();
     const p = sb.promos.find((x) => x.id === id);
     if (!p) return null;
-    Object.assign(p, patch);
+    Object.assign(p, rest);
+    if (daysValid !== undefined) {
+      p.endAt = new Date(Date.now() + daysValid * DAY_MS).toISOString();
+    }
     await this.addAudit(actor.name, actor.role, "promo", "Edited promo code", p.id, p.code);
     return (await this.listPromos()).find((x) => x.id === id) ?? null;
   },
@@ -2754,19 +3837,39 @@ export const Store = {
 
   async updateGiveaway(
     id: string,
-    action: "open" | "close" | "delete",
+    action: "open" | "close" | "delete" | "cancel_refund",
     actor: { name: string; role: string }
   ): Promise<{ ok: boolean; error?: string }> {
+    if (action === "cancel_refund") {
+      const res = await this.cancelGiveawayAndRefund(id, actor);
+      return res.ok ? { ok: true } : { ok: false, error: res.error };
+    }
+
     if (action === "delete") {
       if ((await this.mode()) === "mongodb") {
-        const g = await Models.Giveaway().findByIdAndDelete(id).lean();
-        if (!g) return { ok: false, error: "Giveaway not found." };
-        await this.addAudit(actor.name, actor.role, "give", "Deleted giveaway", id, g.title);
+        const existing = await Models.Giveaway().findById(id).lean();
+        if (!existing) return { ok: false, error: "Giveaway not found." };
+        const hasUnrefundedPaid = (existing.entries || []).some((e) => (e.paidPaisa ?? 0) > 0 && !e.refundedAt);
+        if (hasUnrefundedPaid && !existing.drawnAt) {
+          return {
+            ok: false,
+            error: "Cancel and refund paid entries before deleting this giveaway.",
+          };
+        }
+        await Models.Giveaway().findByIdAndDelete(id);
+        await this.addAudit(actor.name, actor.role, "give", "Deleted giveaway", id, existing.title);
         return { ok: true };
       }
       const sb = await getSandbox();
       const g = sb.giveaways.find((x) => x.id === id);
       if (!g) return { ok: false, error: "Giveaway not found." };
+      const hasUnrefundedPaid = (g.entryRecords ?? []).some((e) => (e.paidPaisa ?? 0) > 0 && !e.refundedAt);
+      if (hasUnrefundedPaid && !g.drawnAt) {
+        return {
+          ok: false,
+          error: "Cancel and refund paid entries before deleting this giveaway.",
+        };
+      }
       sb.giveaways = sb.giveaways.filter((x) => x.id !== id);
       await this.addAudit(actor.name, actor.role, "give", "Deleted giveaway", id, g.title);
       return { ok: true };
@@ -2776,11 +3879,13 @@ export const Store = {
     if ((await this.mode()) === "mongodb") {
       const g = await Models.Giveaway().findById(id);
       if (!g) return { ok: false, error: "Giveaway not found." };
-      if (g.drawnAt) return { ok: false, error: "Already drawn." };
+      if (g.drawnAt || g.cancelledAt) return { ok: false, error: "Giveaway already drawn or cancelled." };
       if (action === "open") {
         g.draft = false;
+        g.status = "open";
         if (g.closesAt < now) g.closesAt = new Date(now.getTime() + 7 * DAY_MS);
       } else {
+        g.status = "closed";
         g.closesAt = new Date(now.getTime() - 1000);
       }
       await g.save();
@@ -2791,11 +3896,13 @@ export const Store = {
     const sb = await getSandbox();
     const g = sb.giveaways.find((x) => x.id === id);
     if (!g) return { ok: false, error: "Giveaway not found." };
-    if (g.drawnAt) return { ok: false, error: "Already drawn." };
+    if (g.drawnAt || g.cancelledAt) return { ok: false, error: "Giveaway already drawn or cancelled." };
     if (action === "open") {
       g.draft = false;
+      g.status = "open";
       if (new Date(g.closesAt).getTime() < now.getTime()) g.closesAt = new Date(now.getTime() + 7 * DAY_MS).toISOString();
     } else {
+      g.status = "closed";
       g.closesAt = new Date(now.getTime() - 1000).toISOString();
     }
     await this.addAudit(actor.name, actor.role, "give", action === "open" ? "Opened giveaway" : "Closed entries", g.id, g.title);

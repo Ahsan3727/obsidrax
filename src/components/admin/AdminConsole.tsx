@@ -42,6 +42,7 @@ import type {
   LedgerEntryDTO,
   PlatformSettingsDTO,
   PromoDTO,
+  PromoRedemptionDTO,
   SupportTicketDTO,
   UserDTO,
   WalletDTO,
@@ -141,6 +142,7 @@ export function AdminConsole({
   const [ledger, setLedger] = useState<LedgerEntryDTO[]>([]);
   const [anaDays, setAnaDays] = useState<7 | 30 | 90>(30);
   const [promos, setPromos] = useState<PromoDTO[]>([]);
+  const [promoRedemptions, setPromoRedemptions] = useState<PromoRedemptionDTO[]>([]);
   const [giveaways, setGiveaways] = useState<GiveawayDTO[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementDTO[]>([]);
   const [tickets, setTickets] = useState<SupportTicketDTO[]>([]);
@@ -190,7 +192,10 @@ export function AdminConsole({
         calls.push(
           fetch("/api/admin/promos", { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
-            .then((d) => d?.promos && setPromos(d.promos))
+            .then((d) => {
+              if (d?.promos) setPromos(d.promos);
+              if (d?.redemptions) setPromoRedemptions(d.redemptions);
+            })
         );
       }
       if (can(actor.role, "give")) {
@@ -816,7 +821,14 @@ export function AdminConsole({
           {route === "users" && (
             <UsersSection users={users} wallets={wallets} role={actor.role} onRefresh={loadAll} />
           )}
-          {route === "promos" && <PromosSection promos={promos} users={users} onRefresh={loadAll} />}
+          {route === "promos" && (
+            <PromosSection
+              promos={promos}
+              redemptions={promoRedemptions}
+              users={users}
+              onRefresh={loadAll}
+            />
+          )}
           {route === "giveaways" && <GiveawaysSection giveaways={giveaways} onRefresh={loadAll} />}
           {route === "announcements" && (
             <AnnouncementsSection announcements={announcements} onRefresh={loadAll} />

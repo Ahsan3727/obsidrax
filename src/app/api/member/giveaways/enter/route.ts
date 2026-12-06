@@ -6,6 +6,7 @@ import { Store } from "@/lib/store";
 
 const EnterSchema = z.object({
   giveawayId: z.string().min(1),
+  tickets: z.number().int().min(1).max(20).default(1),
 });
 
 export async function POST(req: NextRequest) {
@@ -22,7 +23,11 @@ export async function POST(req: NextRequest) {
   const parsed = EnterSchema.safeParse(body);
   if (!parsed.success) return safeError(400, "Invalid giveaway ID.");
 
-  const res = await Store.enterFreeGiveaway(parsed.data.giveawayId, auth.ctx.userId);
+  const res = await Store.enterGiveaway(
+    parsed.data.giveawayId,
+    auth.ctx.userId,
+    parsed.data.tickets
+  );
   if (!res.ok) return safeError(400, res.message);
   return NextResponse.json(res);
 }

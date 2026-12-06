@@ -6,6 +6,7 @@ import { Store } from "@/lib/store";
 
 const CheckPromoSchema = z.object({
   code: z.string().trim().min(2).max(24),
+  depositAmountPkr: z.number().positive().max(10_000_000).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -26,6 +27,10 @@ export async function POST(req: NextRequest) {
   const parsed = CheckPromoSchema.safeParse(body);
   if (!parsed.success) return safeError(400, "Enter a valid promo code.");
 
-  const result = await Store.checkPromoCode(parsed.data.code, auth.ctx.userId);
+  const result = await Store.checkPromoCode(
+    parsed.data.code,
+    auth.ctx.userId,
+    parsed.data.depositAmountPkr
+  );
   return NextResponse.json(result);
 }

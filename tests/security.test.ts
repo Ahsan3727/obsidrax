@@ -384,3 +384,224 @@ test("sandbox Store.updateCatalogConfig and Store.resetCatalogConfig persist cha
   assert.equal(reset.networkLevels.length, NETWORK_LEVELS.length);
   assert.equal(reset.parrotTiers[0]!.minPkr, PARROT_CONCEPTS[0]!.minPkr);
 });
+
+test("percent deposit promo codes credit capped bonuses atomically into customer wallets on deposit approval", async () => {
+  const unique = Date.now().toString().slice(-6);
+  const reg = await Store.registerMember({
+    name: "Promo Depositor",
+    username: `promod_${unique}`,
+    email: `promod_${unique}@example.pk`,
+    phone: "+92 300 4445566",
+    password: "PromoPass#2026!",
+  });
+  assert.equal(reg.ok, true);
+  if (!reg.ok) return;
+
+  const promoCreated = await Store.createPromo(
+    {
+      code: `BOOST${unique}`,
+      title: "10% Deposit Boost",
+      type: "percent",
+      value: 10,
+      cap: 300,
+      minDepositPkr: 1000,
+      audience: "all",
+      perUser: 1,
+      limit: 50,
+      daysValid: 15,
+    },
+    { name: "Owner Admin", role: "owner" }
+  );
+  assert.equal(promoCreated.ok, true);
+
+  // Deposit below minimum rejects attaching promo
+  const lowCheck = await Store.checkPromoCode(`BOOST${unique}`, reg.user.id, 500);
+  assert.equal(lowCheck.ok, false);
+
+  // Qualifying PKR 5,000 deposit gets capped bonus (min(500, 300) = PKR 300)
+  const goodCheck = await Store.checkPromoCode(`BOOST${unique}`, reg.user.id, 5000);
+  assert.equal(goodCheck.ok, true);
+  assert.equal(goodCheck.bonusPaisa, 30_000);
+
+  const depRes = await Store.createDepositRequest({
+    userId: reg.user.id,
+    bankName: "HBL",
+    accountName: "Promo Depositor",
+    accountNumber: "03004445566",
+    txRef: `TXPROMO${unique}`,
+    amountPkr: 5000,
+    promoCode: `BOOST${unique}`,
+    receiptPublicId: `obsidrax/deposit_receipt/promo_${unique}`,
+    receiptFormat: "png",
+  });
+  assert.equal(depRes.ok, true);
+  if (!depRes.ok) return;
+  assert.equal(depRes.deposit.promoCode, `BOOST${unique}`);
+  assert.equal(depRes.deposit.promoBonusPaisa, 30_000);
+
+  // Before approval, wallet is untouched
+  assert.equal((await Store.getWallet(reg.user.id)).balancePaisa, 0);
+
+  // Admin approves -> net deposit (4950 PKR = 495000 paisa) + capped bonus (300 PKR = 30000 paisa)
+  const approved = await Store.reviewDeposit(depRes.deposit.id, "approve", "Receipt checked", {
+    name: "Owner Admin",
+    role: "owner",
+  });
+  assert.equal(approved.ok, true);
+
+  const walletAfter = await Store.getWallet(reg.user.id);
+  assert.equal(walletAfter.balancePaisa, 525_000);
+  assert.equal(walletAfter.totalDepositedPaisa, 495_000);
+  assert.equal(walletAfter.totalPromoCreditedPaisa, 30_000);
+
+  const reds = await Store.listPromoRedemptions(reg.user.id);
+  assert.ok(reds.some((r) => r.promoCode === `BOOST${unique}` && r.amountPaisa === 30_000));
+
+  // Re-using 1-per-user promo code is blocked
+  const reuseCheck = await Store.checkPromoCode(`BOOST${unique}`, reg.user.id, 2000);
+  assert.equal(reuseCheck.ok, false);
+});
+
+test("deposit-funded giveaways support deposit qualification, paid ticket debits, auto credit prize payouts, and cancellation refunds", async () => {
+  const unique = Date.now().toString().slice(-6);
+  const regNoDep = await Store.registerMember({
+    name: "No Deposit Member",
+    username: `nodep_${unique}`,
+    email: `nodep_${unique}@example.pk`,
+    phone: "+92 300 7778899",
+    password: "MemberPass#2026!",
+  });
+  const regDepA = await Store.registerMember({
+    name: "Depositor Alpha",
+    username: `depa_${unique}`,
+    email: `depa_${unique}@example.pk`,
+    phone: "+92 300 1112233",
+    password: "MemberPass#2026!",
+  });
+  const regDepB = await Store.registerMember({
+    name: "Depositor Beta",
+    username: `depb_${unique}`,
+    email: `depb_${unique}@example.pk`,
+    phone: "+92 300 2223344",
+    password: "MemberPass#2026!",
+  });
+  assert.ok(regNoDep.ok && regDepA.ok && regDepB.ok);
+  if (!regNoDep.ok || !regDepA.ok || !regDepB.ok) return;
+
+  // Give NoDep only fixed promo credit (no real deposit)
+  const promoOnly = await Store.redeemPromoCode("EIDBONUS", regNoDep.user.id);
+  assert.equal(promoOnly.ok, true);
+
+  // Approve real deposits for Alpha (2000 PKR) and Beta (2000 PKR)
+  for (const [label, usr] of [
+    ["A", regDepA.user],
+    ["B", regDepB.user],
+  ] as const) {
+    const dep = await Store.createDepositRequest({
+      userId: usr.id,
+      bankName: "UBL",
+      accountName: usr.name,
+      accountNumber: "03001112233",
+      txRef: `TXGW${label}${unique}`,
+      amountPkr: 2000,
+      receiptPublicId: `obsidrax/deposit_receipt/gw_${label}_${unique}`,
+      receiptFormat: "png",
+    });
+    assert.equal(dep.ok, true);
+    if (!dep.ok) return;
+    await Store.reviewDeposit(dep.deposit.id, "approve", "Approved", { name: "Owner", role: "owner" });
+  }
+
+  // Deposit-qualified draw rejects NoDep but admits Alpha without spending wallet
+  const qualGw = await Store.createGiveaway(
+    {
+      title: "Deposit Qualified Draw",
+      prize: "PKR 500 Bonus",
+      prizeType: "credit",
+      creditAmount: 500,
+      winnersCount: 1,
+      daysOpen: 7,
+      draft: false,
+      participationMode: "deposit_qualified",
+      minDepositPkr: 1000,
+    },
+    { name: "Owner", role: "owner" }
+  );
+  assert.equal((await Store.enterGiveaway(qualGw.id, regNoDep.user.id, 1)).ok, false);
+  assert.equal((await Store.enterGiveaway(qualGw.id, regDepA.user.id, 1)).ok, true);
+  assert.equal((await Store.getWallet(regDepA.user.id)).balancePaisa, 198_000);
+
+  // Paid wallet entry giveaway with auto credit prize (1000 PKR)
+  const paidGw = await Store.createGiveaway(
+    {
+      title: "Paid Ticket Cash Pool",
+      prize: "PKR 1,000 Wallet Prize",
+      prizeType: "credit",
+      creditAmount: 1000,
+      winnersCount: 1,
+      daysOpen: 7,
+      draft: false,
+      participationMode: "paid_balance",
+      entryFeePkr: 200,
+      minDepositPkr: 0,
+      requireRealDepositBalance: true,
+      maxTicketsPerUser: 2,
+    },
+    { name: "Owner", role: "owner" }
+  );
+
+  // NoDep cannot enter paid draw that requires verified deposits
+  assert.equal((await Store.enterGiveaway(paidGw.id, regNoDep.user.id, 1)).ok, false);
+
+  // Alpha buys 2 tickets = PKR 400 (40,000 paisa debited)
+  const entA = await Store.enterGiveaway(paidGw.id, regDepA.user.id, 2);
+  assert.equal(entA.ok, true);
+  assert.equal((await Store.getWallet(regDepA.user.id)).balancePaisa, 158_000);
+  // Buying a 3rd ticket exceeds maxTicketsPerUser (2)
+  assert.equal((await Store.enterGiveaway(paidGw.id, regDepA.user.id, 1)).ok, false);
+
+  // Draw winner -> Alpha is sole unique entrant -> receives PKR 1,000 (100,000 paisa) automatically
+  const drawRes = await Store.drawGiveawayWinners(paidGw.id, { name: "Owner", role: "owner" });
+  assert.equal(drawRes.ok, true);
+  if (!drawRes.ok) return;
+  assert.deepEqual(drawRes.giveaway.winnerIds, [regDepA.user.id]);
+  const alphaAfterWin = await Store.getWallet(regDepA.user.id);
+  assert.equal(alphaAfterWin.balancePaisa, 258_000);
+  assert.equal(alphaAfterWin.totalWonPaisa, 100_000);
+
+  // Cancellation + refund guard on paid draw
+  const cancelGw = await Store.createGiveaway(
+    {
+      title: "Cancel Refund Draw",
+      prize: "PKR 500 Cash",
+      prizeType: "credit",
+      creditAmount: 500,
+      winnersCount: 2,
+      daysOpen: 7,
+      draft: false,
+      participationMode: "paid_balance",
+      entryFeePkr: 250,
+      maxTicketsPerUser: 1,
+    },
+    { name: "Owner", role: "owner" }
+  );
+  const betaBefore = (await Store.getWallet(regDepB.user.id)).balancePaisa;
+  assert.equal((await Store.enterGiveaway(cancelGw.id, regDepB.user.id, 1)).ok, true);
+  assert.equal((await Store.getWallet(regDepB.user.id)).balancePaisa, betaBefore - 25_000);
+
+  // Delete must fail while unrefunded paid entries exist
+  const blockedDelete = await Store.updateGiveaway(cancelGw.id, "delete", { name: "Owner", role: "owner" });
+  assert.equal(blockedDelete.ok, false);
+
+  // Cancel & refund restores Beta's full entry fee
+  const refundRes = await Store.cancelGiveawayAndRefund(cancelGw.id, { name: "Owner", role: "owner" });
+  assert.equal(refundRes.ok, true);
+  if (!refundRes.ok) return;
+  assert.equal(refundRes.refundedEntries, 1);
+  assert.equal(refundRes.refundedPaisa, 25_000);
+  assert.equal((await Store.getWallet(regDepB.user.id)).balancePaisa, betaBefore);
+
+  // Now deleting cancelled giveaway succeeds cleanly
+  const cleanDelete = await Store.updateGiveaway(cancelGw.id, "delete", { name: "Owner", role: "owner" });
+  assert.equal(cleanDelete.ok, true);
+});

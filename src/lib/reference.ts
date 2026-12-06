@@ -232,7 +232,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: "Do giveaways require any purchase or deposit?",
-    a: "No. All giveaways are strictly free to enter for active members, with winners drawn server-side using crypto.randomInt.",
+    a: "Giveaways may offer free entry, require verified approved deposits to qualify (keeping your deposit in your wallet), or deduct an entry ticket fee from your wallet balance. Any paid entries are refunded atomically if a giveaway is cancelled before drawing, and winners are drawn server-side using crypto.randomInt.",
   },
   {
     q: "How do I contact support?",

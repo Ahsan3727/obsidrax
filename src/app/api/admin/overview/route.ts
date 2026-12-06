@@ -51,5 +51,7 @@ export async function GET() {
     recentWithdrawals: withdrawals.slice(0, 6),
     recentAudit: auditLogs.slice(0, 8),
     settings,
+    parrotTiers: settings.parrotTiers,
+    networkLevels: settings.networkLevels,
   });
 }

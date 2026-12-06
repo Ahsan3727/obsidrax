@@ -1,4 +1,5 @@
 import mongoose, { Schema, type Model } from "mongoose";
+import { NETWORK_LEVELS, PARROT_CONCEPTS, type NetworkLevelConcept, type ParrotConcept } from "@/lib/reference";
 
 export interface UserDoc {
   _id: string;
@@ -218,7 +219,38 @@ export interface PlatformSettingDoc {
   depositFeePct: number;
   sessionTimeoutMin: number;
   requireAdmin2fa: boolean;
+  parrotTiers?: ParrotConcept[];
+  networkLevels?: NetworkLevelConcept[];
 }
+
+const ParrotTierSubSchema = new Schema<ParrotConcept>(
+  {
+    id: { type: Number, required: true },
+    name: { type: String, required: true, trim: true },
+    minPkr: { type: Number, required: true },
+    maxPkr: { type: Number, required: true },
+    recommendedContiguousRange: { type: String, required: true },
+    dailySamplePct: { type: Number, required: true },
+    days: { type: Number, required: true },
+    colour: { type: String, required: true },
+    parrotEmoji: { type: String, default: "🦜" },
+    eggEmoji: { type: String, default: "🥚" },
+    tierLabel: { type: String, default: "Tier" },
+    enabled: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
+
+const NetworkLevelSubSchema = new Schema<NetworkLevelConcept>(
+  {
+    level: { type: String, required: true, trim: true },
+    relationship: { type: String, required: true, trim: true },
+    sampleRatePct: { type: Number, required: true },
+    sampleNodes: { type: Number, default: 1 },
+    enabled: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
 
 const PlatformSettingSchema = new Schema<PlatformSettingDoc>(
   {
@@ -234,6 +266,8 @@ const PlatformSettingSchema = new Schema<PlatformSettingDoc>(
     depositFeePct: { type: Number, default: 1 },
     sessionTimeoutMin: { type: Number, default: 30 },
     requireAdmin2fa: { type: Boolean, default: false },
+    parrotTiers: { type: [ParrotTierSubSchema], default: () => PARROT_CONCEPTS.map((p) => ({ ...p })) },
+    networkLevels: { type: [NetworkLevelSubSchema], default: () => NETWORK_LEVELS.map((l) => ({ ...l })) },
   },
   { versionKey: false }
 );

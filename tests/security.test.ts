@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { extractMongoDbName, getEnvStatus } from "../src/lib/env";
 import { can, isAdminRole } from "../src/lib/rbac";
+import {
+  NETWORK_LEVELS,
+  NetworkLevelsArraySchema,
+  PARROT_CONCEPTS,
+  ParrotTiersArraySchema,
+  normalizeNetworkLevels,
+  normalizeParrotTiers,
+} from "../src/lib/reference";
 import { checkRateLimit, hashPassword, verifyPassword } from "../src/lib/security";
 import { createAuthenticatedUploadSignature, isValidObsidraxPublicId } from "../src/lib/cloudinary";
 import { buildOtpAuthUri, generateTotpCode, generateTotpSecret, verifyTotpCode } from "../src/lib/totp";
@@ -37,13 +45,23 @@ test("RBAC enforces owner, finance, support, and member permissions", () => {
   assert.equal(isAdminRole("owner"), true);
   assert.equal(isAdminRole("member"), false);
   assert.equal(can("owner", "settings"), true);
+  assert.equal(can("owner", "parrot.edit"), true);
+  assert.equal(can("owner", "network.edit"), true);
   assert.equal(can("finance", "settings"), false);
   assert.equal(can("finance", "promo"), true);
+  assert.equal(can("finance", "parrot"), true);
+  assert.equal(can("finance", "network"), true);
+  assert.equal(can("finance", "parrot.edit"), false);
+  assert.equal(can("finance", "network.edit"), false);
   assert.equal(can("support", "support"), true);
   assert.equal(can("support", "users.edit"), false);
   assert.equal(can("support", "parrot"), true);
   assert.equal(can("support", "network"), true);
+  assert.equal(can("support", "parrot.edit"), false);
+  assert.equal(can("support", "network.edit"), false);
   assert.equal(can("member", "dash"), false);
+  assert.equal(can("member", "parrot.edit"), false);
+  assert.equal(can("member", "network.edit"), false);
 });
 
 test("password hashing and verification work with bcrypt", async () => {
@@ -200,4 +218,169 @@ test("sandbox store supports direct registration, double-entry deposit/withdrawa
 
   const ticket = await Store.createTicket(reg.user.id, "Test question", "Checking support workflow");
   assert.equal(ticket.status, "open");
+});
+
+test("ParrotTiersArraySchema and NetworkLevelsArraySchema validate constraints and normalize cleanly", () => {
+  // Custom unordered tiers sort and normalize properly
+  const rawTiers = ParrotTiersArraySchema.parse([
+    {
+      name: "Pro Tier",
+      minPkr: 15000,
+      maxPkr: 50000,
+      dailySamplePct: 7.25,
+      days: 45,
+      colour: "#2B6CB0",
+      parrotEmoji: "🦅",
+      eggEmoji: "✨",
+      tierLabel: "Pro",
+      enabled: true,
+    },
+    {
+      name: "Entry Tier",
+      minPkr: 500,
+      maxPkr: 14999,
+      dailySamplePct: 4.5,
+      days: 20,
+      colour: "#16A085",
+      parrotEmoji: "🦜",
+      eggEmoji: "🥚",
+      tierLabel: "Starter",
+      enabled: true,
+    },
+  ]);
+
+  const normalizedTiers = normalizeParrotTiers(rawTiers);
+  assert.equal(normalizedTiers.length, 2);
+  assert.equal(normalizedTiers[0]!.id, 1);
+  assert.equal(normalizedTiers[0]!.name, "Entry Tier");
+  assert.equal(normalizedTiers[0]!.recommendedContiguousRange, "PKR 500 – 14,999");
+  assert.equal(normalizedTiers[0]!.colour, "#16a085");
+  assert.equal(normalizedTiers[1]!.id, 2);
+  assert.equal(normalizedTiers[1]!.days, 45);
+
+  // Reject inverted min/max
+  assert.equal(
+    ParrotTiersArraySchema.safeParse([
+      { ...rawTiers[1]!, minPkr: 5000, maxPkr: 5000 },
+    ]).success,
+    false
+  );
+
+  // Reject overlapping enabled tiers
+  assert.equal(
+    ParrotTiersArraySchema.safeParse([
+      { ...rawTiers[1]!, minPkr: 500, maxPkr: 10000 },
+      { ...rawTiers[0]!, minPkr: 10000, maxPkr: 50000 },
+    ]).success,
+    false
+  );
+
+  // Reject invalid hex color or <1 day
+  assert.equal(
+    ParrotTiersArraySchema.safeParse([
+      { ...rawTiers[1]!, colour: "not-hex" },
+    ]).success,
+    false
+  );
+  assert.equal(
+    ParrotTiersArraySchema.safeParse([
+      { ...rawTiers[1]!, days: 0 },
+    ]).success,
+    false
+  );
+
+  // Dynamic 7-level network normalization
+  const rawLevels = NetworkLevelsArraySchema.parse([
+    { relationship: "Direct invites", sampleRatePct: 12, enabled: true },
+    { relationship: "2nd tier", sampleRatePct: 5, enabled: true },
+    { relationship: "3rd tier", sampleRatePct: 3, enabled: true },
+    { relationship: "4th tier", sampleRatePct: 2, enabled: true },
+    { relationship: "5th tier", sampleRatePct: 1, enabled: true },
+    { relationship: "6th tier", sampleRatePct: 1, enabled: true },
+    { relationship: "7th tier", sampleRatePct: 0.5, enabled: true },
+  ]);
+  const normalizedLevels = normalizeNetworkLevels(rawLevels);
+  assert.equal(normalizedLevels.length, 7);
+  assert.equal(normalizedLevels[5]!.level, "Level 06");
+  assert.equal(normalizedLevels[6]!.level, "Level 07");
+  assert.equal(normalizedLevels[6]!.sampleRatePct, 0.5);
+
+  // Reject >50% single level or >100% combined active rate
+  assert.equal(
+    NetworkLevelsArraySchema.safeParse([
+      { relationship: "Level 1", sampleRatePct: 55, enabled: true },
+    ]).success,
+    false
+  );
+  assert.equal(
+    NetworkLevelsArraySchema.safeParse([
+      { relationship: "L1", sampleRatePct: 40, enabled: true },
+      { relationship: "L2", sampleRatePct: 40, enabled: true },
+      { relationship: "L3", sampleRatePct: 25, enabled: true },
+    ]).success,
+    false
+  );
+});
+
+test("sandbox Store.updateCatalogConfig and Store.resetCatalogConfig persist changes and record audit entries", async () => {
+  const customTiers = normalizeParrotTiers(
+    ParrotTiersArraySchema.parse([
+      {
+        name: "Amber Bird",
+        minPkr: 1000,
+        maxPkr: 24999,
+        dailySamplePct: 6,
+        days: 45,
+        colour: "#d97706",
+        parrotEmoji: "🦜",
+        eggEmoji: "🥚",
+        tierLabel: "Custom starter",
+        enabled: true,
+      },
+      {
+        name: "Emerald Bird",
+        minPkr: 25000,
+        maxPkr: 199999,
+        dailySamplePct: 9.5,
+        days: 60,
+        colour: "#059669",
+        parrotEmoji: "🦚",
+        eggEmoji: "✨",
+        tierLabel: "Custom growth",
+        enabled: true,
+      },
+    ])
+  );
+
+  const customLevels = normalizeNetworkLevels(
+    NetworkLevelsArraySchema.parse([
+      { relationship: "Direct sponsor", sampleRatePct: 14, enabled: true },
+      { relationship: "Tier 2 team", sampleRatePct: 6, enabled: true },
+      { relationship: "Tier 3 team", sampleRatePct: 2.5, enabled: false },
+    ])
+  );
+
+  const updated = await Store.updateCatalogConfig(
+    { parrotTiers: customTiers, networkLevels: customLevels },
+    { name: "Owner Admin", role: "owner" }
+  );
+
+  assert.equal(updated.parrotTiers.length, 2);
+  assert.equal(updated.parrotTiers[0]!.days, 45);
+  assert.equal(updated.parrotTiers[1]!.dailySamplePct, 9.5);
+  assert.equal(updated.networkLevels.length, 3);
+  assert.equal(updated.networkLevels[0]!.sampleRatePct, 14);
+  assert.equal(updated.networkLevels[2]!.enabled, false);
+
+  const persisted = await Store.getSettings();
+  assert.equal(persisted.parrotTiers.length, 2);
+  assert.equal(persisted.networkLevels[1]!.sampleRatePct, 6);
+
+  const audits = await Store.listAuditLogs();
+  assert.ok(audits.some((a) => a.action === "Updated catalog configuration" && a.target === "catalog"));
+
+  const reset = await Store.resetCatalogConfig({ name: "Owner Admin", role: "owner" });
+  assert.equal(reset.parrotTiers.length, PARROT_CONCEPTS.length);
+  assert.equal(reset.networkLevels.length, NETWORK_LEVELS.length);
+  assert.equal(reset.parrotTiers[0]!.minPkr, PARROT_CONCEPTS[0]!.minPkr);
 });

@@ -5,6 +5,12 @@ import { getEnvStatus, getRawEnv } from "./env";
 import { hashPassword, verifyPassword } from "./security";
 import { buildOtpAuthUri, generateTotpSecret, verifyTotpCode } from "./totp";
 import { AdminRole, isAdminRole, UserRole } from "./rbac";
+import {
+  NETWORK_LEVELS,
+  PARROT_CONCEPTS,
+  type NetworkLevelConcept,
+  type ParrotConcept,
+} from "./reference";
 import { Models } from "@/models";
 
 export interface UserDTO {
@@ -171,6 +177,8 @@ export interface PlatformSettingsDTO {
   depositFeePct: number;
   sessionTimeoutMin: number;
   requireAdmin2fa: boolean;
+  parrotTiers: ParrotConcept[];
+  networkLevels: NetworkLevelConcept[];
 }
 
 interface InternalUser extends UserDTO {
@@ -533,7 +541,7 @@ async function createInitialSandbox(): Promise<SandboxState> {
     auditLogs,
     settings: {
       siteName: "OBSIDRAX",
-      supportEmail: "support@obsidrax.example",
+      supportEmail: "support@obsidrax.com",
       supportHours: "Mon–Sat, 9am–9pm PKT",
       maintenanceMode: false,
       allowRegistration: true,
@@ -543,6 +551,8 @@ async function createInitialSandbox(): Promise<SandboxState> {
       depositFeePct: 1,
       sessionTimeoutMin: 30,
       requireAdmin2fa: false,
+      parrotTiers: PARROT_CONCEPTS.map((p) => ({ ...p })),
+      networkLevels: NETWORK_LEVELS.map((l) => ({ ...l })),
     },
     seq: { u: 1025, a: 3, p: 3, g: 2, t: 3004, n: 2, l: 2, r: 0, d: 1010, w: 2000, led: 20 },
   };
@@ -1508,15 +1518,29 @@ export const Store = {
   },
 
   async getSettings(): Promise<PlatformSettingsDTO> {
+    const defaultTiers = PARROT_CONCEPTS.map((p) => ({ ...p }));
+    const defaultLevels = NETWORK_LEVELS.map((l) => ({ ...l }));
     if ((await this.mode()) === "mongodb") {
       const doc = await Models.PlatformSetting().findById("default").lean();
       if (doc) {
-        const { _id: _ignored, ...rest } = doc;
-        return rest;
+        const { _id: _ignored, parrotTiers, networkLevels, ...rest } = doc;
+        return {
+          ...rest,
+          parrotTiers: parrotTiers?.length ? parrotTiers.map((p) => ({ ...p, enabled: p.enabled !== false })) : defaultTiers,
+          networkLevels: networkLevels?.length
+            ? networkLevels.map((l) => ({ ...l, enabled: l.enabled !== false }))
+            : defaultLevels,
+        };
       }
     }
     const sb = await getSandbox();
-    return { ...sb.settings };
+    return {
+      ...sb.settings,
+      parrotTiers: sb.settings.parrotTiers?.length ? sb.settings.parrotTiers.map((p) => ({ ...p })) : defaultTiers,
+      networkLevels: sb.settings.networkLevels?.length
+        ? sb.settings.networkLevels.map((l) => ({ ...l }))
+        : defaultLevels,
+    };
   },
 
   async updateSettings(
@@ -1524,17 +1548,54 @@ export const Store = {
     actor: { name: string; role: string }
   ): Promise<PlatformSettingsDTO> {
     if ((await this.mode()) === "mongodb") {
-      const doc = await Models.PlatformSetting()
+      await Models.PlatformSetting()
         .findByIdAndUpdate("default", { $set: patch }, { new: true, upsert: true })
         .lean();
       await this.addAudit(actor.name, actor.role, "settings", "Updated platform settings", "default", Object.keys(patch).join(", "));
-      const { _id: _ignored, ...rest } = doc!;
-      return rest;
+      return this.getSettings();
     }
     const sb = await getSandbox();
     Object.assign(sb.settings, patch);
     await this.addAudit(actor.name, actor.role, "settings", "Updated platform settings", "default", Object.keys(patch).join(", "));
-    return { ...sb.settings };
+    return this.getSettings();
+  },
+
+  async updateCatalogConfig(
+    patch: { parrotTiers?: ParrotConcept[]; networkLevels?: NetworkLevelConcept[] },
+    actor: { name: string; role: string }
+  ): Promise<PlatformSettingsDTO> {
+    const details: string[] = [];
+    if (patch.parrotTiers) details.push(`${patch.parrotTiers.length} Parrot tier(s)`);
+    if (patch.networkLevels) {
+      const activeSum = patch.networkLevels
+        .filter((l) => l.enabled !== false)
+        .reduce((acc, l) => acc + l.sampleRatePct, 0);
+      details.push(`${patch.networkLevels.length} Network level(s) (${activeSum}% total)`);
+    }
+
+    if ((await this.mode()) === "mongodb") {
+      await Models.PlatformSetting()
+        .findByIdAndUpdate("default", { $set: patch }, { new: true, upsert: true })
+        .lean();
+      await this.addAudit(actor.name, actor.role, "settings", "Updated catalog configuration", "catalog", details.join(" · "));
+      return this.getSettings();
+    }
+
+    const sb = await getSandbox();
+    if (patch.parrotTiers) sb.settings.parrotTiers = patch.parrotTiers.map((p) => ({ ...p }));
+    if (patch.networkLevels) sb.settings.networkLevels = patch.networkLevels.map((l) => ({ ...l }));
+    await this.addAudit(actor.name, actor.role, "settings", "Updated catalog configuration", "catalog", details.join(" · "));
+    return this.getSettings();
+  },
+
+  async resetCatalogConfig(actor: { name: string; role: string }): Promise<PlatformSettingsDTO> {
+    return this.updateCatalogConfig(
+      {
+        parrotTiers: PARROT_CONCEPTS.map((p) => ({ ...p })),
+        networkLevels: NETWORK_LEVELS.map((l) => ({ ...l })),
+      },
+      actor
+    );
   },
 
   async createUserByAdmin(

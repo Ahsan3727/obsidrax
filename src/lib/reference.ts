@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export interface ParrotConcept {
   id: number;
   name: string;
@@ -10,6 +12,7 @@ export interface ParrotConcept {
   parrotEmoji: string;
   eggEmoji: string;
   tierLabel: string;
+  enabled?: boolean;
 }
 
 export interface NetworkLevelConcept {
@@ -17,52 +20,55 @@ export interface NetworkLevelConcept {
   relationship: string;
   sampleRatePct: number;
   sampleNodes: number;
+  enabled?: boolean;
 }
 
-/**
- * Informational-only Parrot Lab concepts ported from the visual prototypes.
- * Note: The original prototype ranges had gaps (9,951–10,549 and 49,551–49,999) and an overlap at 350,000.
- * Both the original display figures and recommended contiguous bounds are documented here.
- */
+export function formatTierRange(minPkr: number, maxPkr: number): string {
+  return `PKR ${minPkr.toLocaleString("en-PK")} – ${maxPkr.toLocaleString("en-PK")}`;
+}
+
 export const PARROT_CONCEPTS: ParrotConcept[] = [
   {
     id: 1,
     name: "Parrot 01",
     minPkr: 350,
-    maxPkr: 9950,
+    maxPkr: 9999,
     recommendedContiguousRange: "PKR 350 – 9,999",
     dailySamplePct: 5,
     days: 30,
     colour: "#16a085",
     parrotEmoji: "🦜",
     eggEmoji: "🥚",
-    tierLabel: "Starter concept",
+    tierLabel: "Starter tier",
+    enabled: true,
   },
   {
     id: 2,
     name: "Parrot 02",
-    minPkr: 10550,
-    maxPkr: 49550,
+    minPkr: 10000,
+    maxPkr: 49999,
     recommendedContiguousRange: "PKR 10,000 – 49,999",
     dailySamplePct: 6.5,
     days: 30,
     colour: "#4361ee",
     parrotEmoji: "🦚",
     eggEmoji: "🪺",
-    tierLabel: "Standard concept",
+    tierLabel: "Standard tier",
+    enabled: true,
   },
   {
     id: 3,
     name: "Parrot 03",
     minPkr: 50000,
-    maxPkr: 350000,
+    maxPkr: 349999,
     recommendedContiguousRange: "PKR 50,000 – 349,999",
     dailySamplePct: 7.5,
     days: 30,
     colour: "#f39c12",
     parrotEmoji: "🦜",
     eggEmoji: "💠",
-    tierLabel: "Advanced concept",
+    tierLabel: "Advanced tier",
+    enabled: true,
   },
   {
     id: 4,
@@ -75,18 +81,126 @@ export const PARROT_CONCEPTS: ParrotConcept[] = [
     colour: "#d63384",
     parrotEmoji: "🦅",
     eggEmoji: "✨",
-    tierLabel: "Flagship concept",
+    tierLabel: "Flagship tier",
+    enabled: true,
   },
 ];
 
-/** Informational-only 5-level network structure (display only; no commission payouts active). */
 export const NETWORK_LEVELS: NetworkLevelConcept[] = [
-  { level: "Level 01", relationship: "Direct referrals", sampleRatePct: 11, sampleNodes: 2 },
-  { level: "Level 02", relationship: "2nd-tier downline", sampleRatePct: 4, sampleNodes: 3 },
-  { level: "Level 03", relationship: "3rd-tier downline", sampleRatePct: 3, sampleNodes: 2 },
-  { level: "Level 04", relationship: "4th-tier downline", sampleRatePct: 2, sampleNodes: 2 },
-  { level: "Level 05", relationship: "5th-tier downline", sampleRatePct: 1, sampleNodes: 1 },
+  { level: "Level 01", relationship: "Direct referrals", sampleRatePct: 11, sampleNodes: 2, enabled: true },
+  { level: "Level 02", relationship: "2nd-tier downline", sampleRatePct: 4, sampleNodes: 3, enabled: true },
+  { level: "Level 03", relationship: "3rd-tier downline", sampleRatePct: 3, sampleNodes: 2, enabled: true },
+  { level: "Level 04", relationship: "4th-tier downline", sampleRatePct: 2, sampleNodes: 2, enabled: true },
+  { level: "Level 05", relationship: "5th-tier downline", sampleRatePct: 1, sampleNodes: 1, enabled: true },
 ];
+
+export const ParrotTierItemSchema = z
+  .object({
+    id: z.number().int().min(1).max(100).optional(),
+    name: z.string().trim().min(2, "Tier name must be 2–40 chars").max(40),
+    minPkr: z.number().int().min(100, "Minimum tier price is PKR 100").max(100_000_000),
+    maxPkr: z.number().int().min(101).max(100_000_000),
+    dailySamplePct: z.number().min(0.1, "Daily rate must be > 0%").max(50, "Daily rate cannot exceed 50%"),
+    days: z.number().int().min(1, "Cycle must be at least 1 day").max(3650, "Cycle cannot exceed 3650 days"),
+    colour: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, "Use valid 6-digit hex color (e.g. #4361ee)"),
+    parrotEmoji: z.string().trim().min(1).max(8).default("🦜"),
+    eggEmoji: z.string().trim().min(1).max(8).default("🥚"),
+    tierLabel: z.string().trim().min(2).max(32).default("Custom tier"),
+    enabled: z.boolean().default(true),
+  })
+  .refine((t) => t.maxPkr > t.minPkr, {
+    message: "Max price must be greater than min price",
+    path: ["maxPkr"],
+  });
+
+export const ParrotTiersArraySchema = z
+  .array(ParrotTierItemSchema)
+  .min(1, "Keep at least 1 Parrot tier")
+  .max(12, "Maximum 12 Parrot tiers allowed")
+  .superRefine((tiers, ctx) => {
+    const enabledSorted = tiers
+      .map((t, idx) => ({ ...t, idx }))
+      .filter((t) => t.enabled !== false)
+      .sort((a, b) => a.minPkr - b.minPkr);
+
+    if (enabledSorted.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "At least one Parrot tier must remain active",
+      });
+      return;
+    }
+
+    for (let i = 1; i < enabledSorted.length; i++) {
+      const prev = enabledSorted[i - 1]!;
+      const cur = enabledSorted[i]!;
+      if (cur.minPkr <= prev.maxPkr) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Price overlap between "${prev.name}" (max ${prev.maxPkr}) and "${cur.name}" (min ${cur.minPkr})`,
+        });
+      }
+    }
+  });
+
+export const NetworkLevelItemSchema = z.object({
+  level: z.string().trim().min(2).max(24).optional(),
+  relationship: z.string().trim().min(2, "Description must be 2–40 chars").max(40),
+  sampleRatePct: z.number().min(0, "Rate cannot be negative").max(50, "Single level rate cannot exceed 50%"),
+  sampleNodes: z.number().int().min(1).max(10).default(1),
+  enabled: z.boolean().default(true),
+});
+
+export const NetworkLevelsArraySchema = z
+  .array(NetworkLevelItemSchema)
+  .min(1, "Keep at least 1 Team Network level")
+  .max(10, "Maximum 10 Team Network levels allowed")
+  .superRefine((levels, ctx) => {
+    const active = levels.filter((l) => l.enabled !== false);
+    if (active.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "At least one Team Network level must remain active",
+      });
+      return;
+    }
+    const totalPct = active.reduce((acc, l) => acc + l.sampleRatePct, 0);
+    if (totalPct > 100) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Combined active rate (${totalPct.toFixed(2)}%) cannot exceed 100%`,
+      });
+    }
+  });
+
+export function normalizeParrotTiers(raw: z.infer<typeof ParrotTiersArraySchema>): ParrotConcept[] {
+  return [...raw]
+    .sort((a, b) => a.minPkr - b.minPkr)
+    .map((t, i) => ({
+      id: i + 1,
+      name: t.name.trim(),
+      minPkr: Math.round(t.minPkr),
+      maxPkr: Math.round(t.maxPkr),
+      recommendedContiguousRange: formatTierRange(Math.round(t.minPkr), Math.round(t.maxPkr)),
+      dailySamplePct: Math.round(t.dailySamplePct * 100) / 100,
+      days: Math.round(t.days),
+      colour: t.colour.toLowerCase(),
+      parrotEmoji: t.parrotEmoji.trim() || "🦜",
+      eggEmoji: t.eggEmoji.trim() || "🥚",
+      tierLabel: t.tierLabel.trim() || "Tier",
+      enabled: t.enabled !== false,
+    }));
+}
+
+export function normalizeNetworkLevels(raw: z.infer<typeof NetworkLevelsArraySchema>): NetworkLevelConcept[] {
+  return raw.map((l, i) => ({
+    level: `Level ${String(i + 1).padStart(2, "0")}`,
+    relationship: l.relationship.trim(),
+    sampleRatePct: Math.round(l.sampleRatePct * 100) / 100,
+    sampleNodes: l.sampleNodes ?? 1,
+    enabled: l.enabled !== false,
+  }));
+}
 
 export const BANK_OPTIONS = [
   "HBL",
@@ -114,7 +228,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: "Are Parrot Lab rates or Team Network percentages automated cash payouts?",
-    a: "No. Parrot Lab and Team Network are informational concept displays and referral-invite trackers only. No automated daily ROI or multi-level deposit commission payouts run on user balances.",
+    a: "No. Parrot Lab and Team Network reflect configured schedule tiers and direct-invite tracking. Automated daily ROI or multi-level deposit commission payouts do not run on user balances.",
   },
   {
     q: "Do giveaways require any purchase or deposit?",

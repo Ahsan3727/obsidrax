@@ -27,7 +27,13 @@ import { useToast } from "@/components/Providers";
 import { ParrotLabView } from "@/components/shared/ParrotLabView";
 import { TeamNetworkView } from "@/components/shared/TeamNetworkView";
 import { can, type AdminRole, type Permission } from "@/lib/rbac";
-import { formatPkr } from "@/lib/reference";
+import {
+  NETWORK_LEVELS,
+  PARROT_CONCEPTS,
+  formatPkr,
+  type NetworkLevelConcept,
+  type ParrotConcept,
+} from "@/lib/reference";
 import type {
   AnnouncementDTO,
   AuditLogDTO,
@@ -141,6 +147,8 @@ export function AdminConsole({
   const [auditLogs, setAuditLogs] = useState<AuditLogDTO[]>([]);
   const [settings, setSettings] = useState<PlatformSettingsDTO | null>(null);
   const [team, setTeam] = useState<UserDTO[]>([]);
+  const [parrotTiers, setParrotTiers] = useState<ParrotConcept[]>(() => [...PARROT_CONCEPTS]);
+  const [networkLevels, setNetworkLevels] = useState<NetworkLevelConcept[]>(() => [...NETWORK_LEVELS]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -149,6 +157,8 @@ export function AdminConsole({
         const ov = await ovRes.json();
         setCounts(ov.counts || {});
         setSettings(ov.settings || null);
+        if (Array.isArray(ov.parrotTiers)) setParrotTiers(ov.parrotTiers);
+        if (Array.isArray(ov.networkLevels)) setNetworkLevels(ov.networkLevels);
         setAuditLogs(ov.recentAudit || []);
         if (ov.wallets) setWallets(ov.wallets);
         if (ov.recentDeposits) setDeposits(ov.recentDeposits);
@@ -217,7 +227,11 @@ export function AdminConsole({
             .then((r) => (r.ok ? r.json() : null))
             .then((d) => {
               if (d?.team) setTeam(d.team);
-              if (d?.settings) setSettings(d.settings);
+              if (d?.settings) {
+                setSettings(d.settings);
+                if (Array.isArray(d.settings.parrotTiers)) setParrotTiers(d.settings.parrotTiers);
+                if (Array.isArray(d.settings.networkLevels)) setNetworkLevels(d.settings.networkLevels);
+              }
             })
         );
       }
@@ -808,8 +822,20 @@ export function AdminConsole({
             <AnnouncementsSection announcements={announcements} onRefresh={loadAll} />
           )}
           {route === "support" && <SupportSection tickets={tickets} onRefresh={loadAll} />}
-          {route === "parrot-lab" && <ParrotLabView />}
-          {route === "team-network" && <TeamNetworkView />}
+          {route === "parrot-lab" && (
+            <ParrotLabView
+              concepts={parrotTiers}
+              canEdit={can(actor.role, "parrot.edit")}
+              onSaved={loadAll}
+            />
+          )}
+          {route === "team-network" && (
+            <TeamNetworkView
+              levels={networkLevels}
+              canEdit={can(actor.role, "network.edit")}
+              onSaved={loadAll}
+            />
+          )}
           {route === "audit" && <AuditSection logs={auditLogs} />}
           {route === "settings" && settings && (
             <SettingsSection

@@ -11,7 +11,9 @@ export type Permission =
   | "announce"
   | "support"
   | "parrot"
+  | "parrot.edit"
   | "network"
+  | "network.edit"
   | "analytics"
   | "audit"
   | "settings";
@@ -42,7 +44,9 @@ const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
     "announce",
     "support",
     "parrot",
+    "parrot.edit",
     "network",
+    "network.edit",
     "analytics",
     "audit",
     "settings",
@@ -78,8 +82,10 @@ export const PERMISSION_MATRIX: Array<{ label: string; perm: Permission }> = [
   { label: "Giveaways", perm: "give" },
   { label: "Announcements", perm: "announce" },
   { label: "Support tickets", perm: "support" },
-  { label: "Parrot Lab (info)", perm: "parrot" },
-  { label: "Team Network (info)", perm: "network" },
+  { label: "Parrot Lab (view)", perm: "parrot" },
+  { label: "Parrot Lab (edit tiers & rates)", perm: "parrot.edit" },
+  { label: "Team Network (view)", perm: "network" },
+  { label: "Team Network (edit levels & rates)", perm: "network.edit" },
   { label: "Analytics", perm: "analytics" },
   { label: "Audit log", perm: "audit" },
   { label: "Settings and team", perm: "settings" },

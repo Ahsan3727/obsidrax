@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/api-guard";
 import { getEnvStatus } from "@/lib/env";
-import { BANK_OPTIONS, FAQ_ITEMS, NETWORK_LEVELS, PARROT_CONCEPTS } from "@/lib/reference";
+import { BANK_OPTIONS, FAQ_ITEMS } from "@/lib/reference";
 import { Store } from "@/lib/store";
 
 export async function GET() {
@@ -73,8 +73,8 @@ export async function GET() {
     announcements,
     giveaways: openGiveaways,
     tickets,
-    parrotConcepts: PARROT_CONCEPTS,
-    networkLevels: NETWORK_LEVELS,
+    parrotConcepts: settings.parrotTiers.filter((p) => p.enabled !== false),
+    networkLevels: settings.networkLevels.filter((l) => l.enabled !== false),
     faq: FAQ_ITEMS,
   });
 }

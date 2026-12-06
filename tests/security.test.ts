@@ -605,3 +605,219 @@ test("deposit-funded giveaways support deposit qualification, paid ticket debits
   const cleanDelete = await Store.updateGiveaway(cancelGw.id, "delete", { name: "Owner", role: "owner" });
   assert.equal(cleanDelete.ok, true);
 });
+
+test("Parrot Lab consumes package stake on verified deposits, auto-accrues 24h yields, and converts manual collects into balance", async () => {
+  const unique = `${Date.now().toString().slice(-6)}P`;
+  const noDep = await Store.registerMember({
+    name: "NoDep Parrot",
+    username: `nodep_p_${unique}`,
+    email: `nodep_p_${unique}@example.pk`,
+    phone: "+92 300 4445566",
+    password: "MemberPass#2026!",
+  });
+  const member = await Store.registerMember({
+    name: "Active Parrot Member",
+    username: `parrot_${unique}`,
+    email: `parrot_${unique}@example.pk`,
+    phone: "+92 300 4445577",
+    password: "MemberPass#2026!",
+  });
+  assert.ok(noDep.ok && member.ok);
+  if (!noDep.ok || !member.ok) return;
+
+  // Promo-only balance cannot activate Parrot tier when requireRealDepositForParrot is true
+  const promoRes = await Store.redeemPromoCode("EIDBONUS", noDep.user.id);
+  assert.equal(promoRes.ok, true);
+  const blockedAct = await Store.activateParrotTier({ userId: noDep.user.id, tierId: 1, amountPkr: 350 });
+  assert.equal(blockedAct.ok, false);
+
+  // Member deposits PKR 2,000 -> approved net PKR 1,980 (198,000 paisa)
+  const dep = await Store.createDepositRequest({
+    userId: member.user.id,
+    bankName: "HBL",
+    accountName: member.user.name,
+    accountNumber: "03004445577",
+    txRef: `TXPR${unique}`,
+    amountPkr: 2000,
+    receiptPublicId: `obsidrax/deposit_receipt/pr_${unique}`,
+    receiptFormat: "png",
+  });
+  assert.equal(dep.ok, true);
+  if (!dep.ok) return;
+  await Store.reviewDeposit(dep.deposit.id, "approve", "Verified", { name: "Owner", role: "owner" });
+
+  // Activate Parrot 01 (5%/day, 30 days, consumed package) with PKR 1,000 at t0
+  const t0 = Date.now() - 31 * 86_400_000;
+  const act = await Store.activateParrotTier({
+    userId: member.user.id,
+    tierId: 1,
+    amountPkr: 1000,
+    nowMs: t0,
+  });
+  assert.equal(act.ok, true);
+  if (!act.ok) return;
+  assert.equal(act.position.principalAction, "consumed");
+  assert.equal(act.wallet.balancePaisa, 98_000);
+  assert.equal(act.wallet.lockedParrotPaisa, 0);
+  assert.equal(act.wallet.totalParrotStakedRealPaisa, 100_000);
+
+  // At +12h, zero days accrued yet
+  const tooEarly = await Store.collectParrotYield(member.user.id, act.position.id, t0 + 12 * 3_600_000);
+  assert.equal(tooEarly.ok, false);
+
+  // At +50h, 2 days auto-accrued (PKR 50/day * 2 = PKR 100 = 10,000 paisa) -> manual collect converts to wallet
+  const collect2d = await Store.collectParrotYield(member.user.id, act.position.id, t0 + 50 * 3_600_000);
+  assert.equal(collect2d.ok, true);
+  if (!collect2d.ok) return;
+  assert.equal(collect2d.collectedDays, 2);
+  assert.equal(collect2d.collectedPaisa, 10_000);
+  assert.equal(collect2d.wallet.balancePaisa, 108_000);
+
+  // Duplicate collect at +51h fails safely (no double credit)
+  const dup = await Store.collectParrotYield(member.user.id, act.position.id, t0 + 51 * 3_600_000);
+  assert.equal(dup.ok, false);
+
+  // At +31 days, collect remaining 28 days (140,000 paisa) -> completes cycle cleanly with consumed principal
+  const finish = await Store.collectParrotYield(member.user.id, act.position.id, t0 + 31 * 86_400_000);
+  assert.equal(finish.ok, true);
+  if (!finish.ok) return;
+  assert.equal(finish.collectedDays, 28);
+  assert.equal(finish.collectedPaisa, 140_000);
+  assert.equal(finish.releasedPrincipalPaisa, 0);
+  assert.equal(finish.position.status, "completed");
+  assert.equal(finish.wallet.balancePaisa, 248_000);
+  assert.equal(finish.wallet.totalParrotEarnedPaisa, 150_000);
+});
+
+test("Team Network tracks multi-level upline chains and obeys Owner trigger and qualification toggles", async () => {
+  const unique = `${Date.now().toString().slice(-6)}N`;
+
+  // Invalid referral code is rejected
+  const badRef = await Store.registerMember({
+    name: "Bad Ref",
+    username: `badref_${unique}`,
+    email: `badref_${unique}@example.pk`,
+    phone: "+92 300 0009999",
+    password: "MemberPass#2026!",
+    referralCode: "NONEXISTENT_CODE",
+  });
+  assert.equal(badRef.ok, false);
+
+  // Build chain: Sponsor A -> Sponsor B -> Member C
+  const regA = await Store.registerMember({
+    name: "Sponsor A",
+    username: `spA_${unique}`,
+    email: `spA_${unique}@example.pk`,
+    phone: "+92 300 1001001",
+    password: "MemberPass#2026!",
+  });
+  assert.ok(regA.ok);
+  if (!regA.ok) return;
+
+  const regB = await Store.registerMember({
+    name: "Sponsor B",
+    username: `spB_${unique}`,
+    email: `spB_${unique}@example.pk`,
+    phone: "+92 300 1001002",
+    password: "MemberPass#2026!",
+    referralCode: regA.user.referralCode.toLowerCase(),
+  });
+  assert.ok(regB.ok);
+  if (!regB.ok) return;
+  assert.deepEqual(regB.user.uplineIds, [regA.user.id]);
+
+  const regC = await Store.registerMember({
+    name: "Member C",
+    username: `memC_${unique}`,
+    email: `memC_${unique}@example.pk`,
+    phone: "+92 300 1001003",
+    password: "MemberPass#2026!",
+    referralCode: regB.user.referralCode,
+  });
+  assert.ok(regC.ok);
+  if (!regC.ok) return;
+  assert.deepEqual(regC.user.uplineIds, [regB.user.id, regA.user.id]);
+
+  // Mode 1 (default): Deposit Approval trigger, open qualification
+  const depC = await Store.createDepositRequest({
+    userId: regC.user.id,
+    bankName: "JazzCash",
+    accountName: regC.user.name,
+    accountNumber: "03001001003",
+    txRef: `TXNETC${unique}`,
+    amountPkr: 1000, // net 990 PKR = 99,000 paisa after 1% fee
+    receiptPublicId: `obsidrax/deposit_receipt/netc_${unique}`,
+    receiptFormat: "png",
+  });
+  assert.equal(depC.ok, true);
+  if (!depC.ok) return;
+  await Store.reviewDeposit(depC.deposit.id, "approve", "Approved C", { name: "Owner", role: "owner" });
+
+  // B earns L1 (11% of 99,000 = 10,890), A earns L2 (4% of 99,000 = 3,960)
+  assert.equal((await Store.getWallet(regB.user.id)).balancePaisa, 10_890);
+  assert.equal((await Store.getWallet(regA.user.id)).balancePaisa, 3_960);
+
+  const summaryA = await Store.getTeamNetworkSummary(regA.user.id);
+  assert.equal(summaryA.totalTeamMembers, 2);
+  assert.equal(summaryA.totalEarnedPaisa, 3_960);
+  assert.equal(summaryA.levels[0]?.memberCount, 1);
+  assert.equal(summaryA.levels[1]?.memberCount, 1);
+
+  // Mode 2 (Owner switch): Trigger on Parrot Activation + Require Active Sponsor
+  try {
+    await Store.updateSettings(
+      { networkTrigger: "parrot_activation", networkRequireActiveSponsor: true },
+      { name: "Owner", role: "owner" }
+    );
+
+    // Unqualified Sponsor E (0 deposits, 0 Parrots) invites Member F
+    const regE = await Store.registerMember({
+      name: "Unqualified E",
+      username: `spE_${unique}`,
+      email: `spE_${unique}@example.pk`,
+      phone: "+92 300 1001005",
+      password: "MemberPass#2026!",
+    });
+    assert.ok(regE.ok);
+    if (!regE.ok) return;
+    const regF = await Store.registerMember({
+      name: "Member F",
+      username: `memF_${unique}`,
+      email: `memF_${unique}@example.pk`,
+      phone: "+92 300 1001006",
+      password: "MemberPass#2026!",
+      referralCode: regE.user.referralCode,
+    });
+    assert.ok(regF.ok);
+    if (!regF.ok) return;
+
+    const depF = await Store.createDepositRequest({
+      userId: regF.user.id,
+      bankName: "HBL",
+      accountName: regF.user.name,
+      accountNumber: "03001001006",
+      txRef: `TXNETF${unique}`,
+      amountPkr: 1000,
+      receiptPublicId: `obsidrax/deposit_receipt/netf_${unique}`,
+      receiptFormat: "png",
+    });
+    assert.equal(depF.ok, true);
+    if (!depF.ok) return;
+    await Store.reviewDeposit(depF.deposit.id, "approve", "Approved F", { name: "Owner", role: "owner" });
+
+    // Deposit approval should NOT trigger commission in parrot_activation mode
+    assert.equal((await Store.getWallet(regE.user.id)).balancePaisa, 0);
+
+    // Now F activates Parrot 01 for PKR 500 -> E is skipped because E is unqualified!
+    const actF = await Store.activateParrotTier({ userId: regF.user.id, tierId: 1, amountPkr: 500 });
+    assert.equal(actF.ok, true);
+    assert.equal((await Store.getWallet(regE.user.id)).balancePaisa, 0);
+    const eRewards = await Store.listNetworkRewards(regE.user.id);
+    assert.equal(eRewards[0]?.status, "skipped_unqualified");
+  } finally {
+    await Store.updateSettings(
+      { networkTrigger: "deposit", networkRequireActiveSponsor: false },
+      { name: "Owner", role: "owner" }
+    );
+  }
+});

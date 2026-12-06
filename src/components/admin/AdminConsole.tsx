@@ -40,6 +40,8 @@ import type {
   DepositDTO,
   GiveawayDTO,
   LedgerEntryDTO,
+  NetworkRewardDTO,
+  ParrotPositionDTO,
   PlatformSettingsDTO,
   PromoDTO,
   PromoRedemptionDTO,
@@ -151,6 +153,8 @@ export function AdminConsole({
   const [team, setTeam] = useState<UserDTO[]>([]);
   const [parrotTiers, setParrotTiers] = useState<ParrotConcept[]>(() => [...PARROT_CONCEPTS]);
   const [networkLevels, setNetworkLevels] = useState<NetworkLevelConcept[]>(() => [...NETWORK_LEVELS]);
+  const [parrotPositions, setParrotPositions] = useState<ParrotPositionDTO[]>([]);
+  const [networkRewards, setNetworkRewards] = useState<NetworkRewardDTO[]>([]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -161,6 +165,8 @@ export function AdminConsole({
         setSettings(ov.settings || null);
         if (Array.isArray(ov.parrotTiers)) setParrotTiers(ov.parrotTiers);
         if (Array.isArray(ov.networkLevels)) setNetworkLevels(ov.networkLevels);
+        if (Array.isArray(ov.parrotPositions)) setParrotPositions(ov.parrotPositions);
+        if (Array.isArray(ov.networkRewards)) setNetworkRewards(ov.networkRewards);
         setAuditLogs(ov.recentAudit || []);
         if (ov.wallets) setWallets(ov.wallets);
         if (ov.recentDeposits) setDeposits(ov.recentDeposits);
@@ -838,12 +844,29 @@ export function AdminConsole({
             <ParrotLabView
               concepts={parrotTiers}
               canEdit={can(actor.role, "parrot.edit")}
+              positions={parrotPositions}
+              parrotEngine={
+                settings
+                  ? {
+                      mode: settings.parrotLabMode,
+                      principalReturn: settings.parrotPrincipalReturn,
+                      settlementMode: settings.parrotSettlementMode,
+                      requireRealDeposit: settings.requireRealDepositForParrot,
+                      networkTrigger: settings.networkTrigger,
+                      networkRequireActiveSponsor: settings.networkRequireActiveSponsor,
+                    }
+                  : undefined
+              }
+              totalApprovedDepositsPaisa={counts.totalDepositedPaisa ?? 0}
               onSaved={loadAll}
             />
           )}
           {route === "team-network" && (
             <TeamNetworkView
               levels={networkLevels}
+              networkRewards={networkRewards}
+              networkTrigger={settings?.networkTrigger}
+              networkRequireActiveSponsor={settings?.networkRequireActiveSponsor}
               canEdit={can(actor.role, "network.edit")}
               onSaved={loadAll}
             />

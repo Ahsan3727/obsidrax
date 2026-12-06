@@ -1,21 +1,30 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Pencil, Plus, RotateCcw, Save, Trash2, Users, X } from "lucide-react";
+import { Check, Coins, Copy, Pencil, Plus, RotateCcw, Save, Trash2, Users, X } from "lucide-react";
 import { useToast } from "@/components/Providers";
 import { Badge } from "@/components/ui/Badge";
-import { NETWORK_LEVELS, type NetworkLevelConcept } from "@/lib/reference";
+import { NETWORK_LEVELS, formatPkr, type NetworkLevelConcept } from "@/lib/reference";
+import type { NetworkRewardDTO, TeamNetworkSummaryDTO } from "@/lib/store";
 
 export function TeamNetworkView({
   levels = NETWORK_LEVELS,
   referralCode,
   referrals,
+  teamSummary,
+  networkRewards,
+  networkTrigger,
+  networkRequireActiveSponsor,
   canEdit = false,
   onSaved,
 }: {
   levels?: NetworkLevelConcept[];
   referralCode?: string;
   referrals?: Array<{ id: string; name: string; username: string; status: string; joinedAt: string }>;
+  teamSummary?: TeamNetworkSummaryDTO;
+  networkRewards?: NetworkRewardDTO[];
+  networkTrigger?: "none" | "deposit" | "parrot_activation";
+  networkRequireActiveSponsor?: boolean;
   canEdit?: boolean;
   onSaved?: () => void;
 }) {
@@ -25,6 +34,7 @@ export function TeamNetworkView({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<NetworkLevelConcept[]>(levels);
   const [saving, setSaving] = useState(false);
+  const [selectedLevelNum, setSelectedLevelNum] = useState<number>(1);
 
   useEffect(() => {
     setDraft(levels.map((l) => ({ ...l, enabled: l.enabled !== false })));
@@ -252,12 +262,22 @@ export function TeamNetworkView({
       {referralCode && (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
           <div>
-            <div className="text-xs font-extrabold uppercase text-[var(--gray)]">Your Invite Code</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-extrabold uppercase text-[var(--gray)]">Your Invite Code</span>
+              {teamSummary && (
+                <Badge variant={teamSummary.isQualifiedSponsor ? "ok" : "wait"}>
+                  {teamSummary.isQualifiedSponsor
+                    ? "Qualified for Commissions"
+                    : "Requires Active Deposit / Parrot to Earn"}
+                </Badge>
+              )}
+            </div>
             <div className="mt-1 text-xl font-extrabold tracking-wider text-[var(--primary)]">
               {referralCode}
             </div>
             <div className="text-xs text-[var(--gray)]">
-              Direct invited members: <b>{referrals?.length ?? 0}</b>
+              Direct invites: <b>{referrals?.length ?? 0}</b> · Total network team:{" "}
+              <b>{teamSummary?.totalTeamMembers ?? (referrals?.length ?? 0)}</b>
             </div>
           </div>
           <button
@@ -274,9 +294,21 @@ export function TeamNetworkView({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           ["Active levels", String(activeLevels.length)],
-          ["Level 01 rate", `${activeLevels[0]?.sampleRatePct ?? 0}%`],
           ["Combined depth rate", `${totalRate}%`],
-          ["Direct invites", String(referrals?.length ?? 0)],
+          [
+            teamSummary ? "Team deposit volume" : "Direct invites",
+            teamSummary ? formatPkr(teamSummary.totalDepositedPaisa) : String(referrals?.length ?? 0),
+          ],
+          [
+            teamSummary ? "Network earned" : "Commission trigger",
+            teamSummary
+              ? formatPkr(teamSummary.totalEarnedPaisa)
+              : networkTrigger === "parrot_activation"
+                ? "Parrot Activation"
+                : networkTrigger === "none"
+                  ? "Paused"
+                  : "Deposit Approval",
+          ],
         ].map(([label, val]) => (
           <div
             key={label}
@@ -294,7 +326,14 @@ export function TeamNetworkView({
         </div>
         <h2 className="mt-1 text-2xl font-extrabold">{activeLevels.length}-Level Referral Structure</h2>
         <p className="mt-1 text-sm opacity-90">
-          Track direct referrals across Level 01 through Level {String(activeLevels.length).padStart(2, "0")} tiers.
+          {networkTrigger === "none"
+            ? "Referral tracking is active; automated referral commissions are currently paused."
+            : networkTrigger === "parrot_activation"
+              ? "Commissions trigger automatically when referrals commit verified funds into a Parrot tier."
+              : "Commissions trigger automatically when referrals' approved bank deposits settle."}
+          {networkRequireActiveSponsor
+            ? " Uplines must hold an approved deposit or active Parrot tier to qualify."
+            : ""}
         </p>
       </section>
 
@@ -305,72 +344,203 @@ export function TeamNetworkView({
             <p className="text-xs text-[var(--gray)]">Level 01 to Level {String(visibleLevels.length).padStart(2, "0")} breakdown</p>
           </div>
           <div className="divide-y divide-[var(--border)]">
-            {visibleLevels.map((l) => (
-              <div
-                key={l.level}
-                className={`grid grid-cols-[120px_1fr_48px] items-center gap-3 py-2.5 ${
-                  l.enabled === false ? "opacity-50" : ""
-                }`}
-              >
-                <div>
-                  <div className="text-sm font-extrabold">
-                    {l.level} {l.enabled === false ? "(Off)" : ""}
+            {visibleLevels.map((l, idx) => {
+              const lvlStats = teamSummary?.levels[idx];
+              return (
+                <div
+                  key={l.level}
+                  className={`grid grid-cols-[130px_1fr_56px] items-center gap-3 py-2.5 ${
+                    l.enabled === false ? "opacity-50" : ""
+                  }`}
+                >
+                  <div>
+                    <div className="text-sm font-extrabold">
+                      {l.level} {l.enabled === false ? "(Off)" : ""}
+                    </div>
+                    <div className="text-xs text-[var(--gray)]">
+                      {lvlStats
+                        ? `${lvlStats.memberCount} member(s) · ${formatPkr(lvlStats.depositedPaisa)}`
+                        : l.relationship}
+                    </div>
                   </div>
-                  <div className="text-xs text-[var(--gray)]">{l.relationship}</div>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-[var(--light)]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-pink-500"
+                      style={{ width: `${(l.sampleRatePct / maxRate) * 100}%` }}
+                    />
+                  </div>
+                  <div className="text-right text-sm font-extrabold tabular-nums">
+                    {l.sampleRatePct}%
+                  </div>
                 </div>
-                <div className="h-2.5 overflow-hidden rounded-full bg-[var(--light)]">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-pink-500"
-                    style={{ width: `${(l.sampleRatePct / maxRate) * 100}%` }}
-                  />
-                </div>
-                <div className="text-right text-sm font-extrabold tabular-nums">
-                  {l.sampleRatePct}%
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
 
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-          <div className="mb-3">
-            <h2 className="text-base font-extrabold">Your Level 01 Network</h2>
-            <p className="text-xs text-[var(--gray)]">Members registered using your referral link</p>
-          </div>
-          <div className="flex flex-col items-center py-2">
-            <span className="inline-flex items-center gap-2 rounded-full bg-[var(--primary)] px-4 py-1.5 text-xs font-extrabold text-[var(--on-primary)]">
-              <Users className="h-3.5 w-3.5" /> YOU · LEVEL 00
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold">
+                {teamSummary
+                  ? `Level ${String(selectedLevelNum).padStart(2, "0")} Downline`
+                  : "Your Level 01 Network"}
+              </h2>
+              <p className="text-xs text-[var(--gray)]">
+                {teamSummary
+                  ? "Inspect multi-level invited members & their deposit activity"
+                  : "Members registered using your referral link"}
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary)] px-3 py-1 text-[11px] font-extrabold text-[var(--on-primary)]">
+              <Users className="h-3 w-3" /> YOU · L00
             </span>
-            <div className="h-4 w-0.5 bg-[var(--border)]" />
-            {!referrals || referrals.length === 0 ? (
-              <div className="w-full rounded-xl border border-dashed border-[var(--border)] p-4 text-center text-xs text-[var(--gray)]">
-                {referralCode
-                  ? "No direct referrals yet. Share your invite link to grow Level 01."
-                  : "Signed-in members see their live invited referrals here."}
-              </div>
-            ) : (
-              <div className="flex w-full flex-col gap-2">
-                {referrals.map((r) => (
-                  <div
-                    key={r.id}
-                    className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--light)] px-3.5 py-2.5 text-xs"
+          </div>
+
+          {teamSummary && teamSummary.levels.length > 0 ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap gap-1.5">
+                {teamSummary.levels.map((lvl) => (
+                  <button
+                    key={lvl.levelNumber}
+                    type="button"
+                    onClick={() => setSelectedLevelNum(lvl.levelNumber)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold ${
+                      selectedLevelNum === lvl.levelNumber
+                        ? "bg-[var(--primary)] text-[var(--on-primary)]"
+                        : "border border-[var(--border)] bg-[var(--light)] text-[var(--gray)]"
+                    }`}
                   >
-                    <div>
-                      <b>{r.name}</b> <span className="text-[var(--gray)]">@{r.username}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={r.status === "active" ? "ok" : "bad"}>{r.status}</Badge>
-                      <span className="text-[var(--gray)]">
-                        {new Date(r.joinedAt).toLocaleDateString("en-GB")}
-                      </span>
-                    </div>
-                  </div>
+                    L{String(lvl.levelNumber).padStart(2, "0")} ({lvl.memberCount})
+                  </button>
                 ))}
               </div>
-            )}
-          </div>
+              {(() => {
+                const picked =
+                  teamSummary.levels.find((l) => l.levelNumber === selectedLevelNum) ??
+                  teamSummary.levels[0];
+                if (!picked || picked.members.length === 0) {
+                  return (
+                    <div className="rounded-xl border border-dashed border-[var(--border)] p-4 text-center text-xs text-[var(--gray)]">
+                      No members in {picked?.level || "this level"} yet. Share your invite link to expand your team.
+                    </div>
+                  );
+                }
+                return (
+                  <div className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-1">
+                    {picked.members.map((m) => (
+                      <div
+                        key={m.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--light)] px-3.5 py-2.5 text-xs"
+                      >
+                        <div>
+                          <b>{m.name}</b> <span className="text-[var(--gray)]">@{m.username}</span>
+                          <div className="text-[11px] text-[var(--gray)]">
+                            Deposits: <b>{formatPkr(m.depositedPaisa)}</b> · Active Parrots: <b>{m.activeParrots}</b>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant={m.status === "active" ? "ok" : "bad"}>{m.status}</Badge>
+                          <span className="text-[var(--gray)]">
+                            {new Date(m.joinedAt).toLocaleDateString("en-GB")}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center py-2">
+              {!referrals || referrals.length === 0 ? (
+                <div className="w-full rounded-xl border border-dashed border-[var(--border)] p-4 text-center text-xs text-[var(--gray)]">
+                  {referralCode
+                    ? "No direct referrals yet. Share your invite link to grow Level 01."
+                    : "Signed-in members see their live invited referrals here."}
+                </div>
+              ) : (
+                <div className="flex w-full flex-col gap-2">
+                  {referrals.map((r) => (
+                    <div
+                      key={r.id}
+                      className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--light)] px-3.5 py-2.5 text-xs"
+                    >
+                      <div>
+                        <b>{r.name}</b> <span className="text-[var(--gray)]">@{r.username}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={r.status === "active" ? "ok" : "bad"}>{r.status}</Badge>
+                        <span className="text-[var(--gray)]">
+                          {new Date(r.joinedAt).toLocaleDateString("en-GB")}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </section>
       </div>
+
+      {networkRewards && (
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-extrabold">
+                <Coins className="h-4 w-4 text-[var(--primary)]" /> Network Commission History
+              </h2>
+              <p className="text-xs text-[var(--gray)]">
+                Automated upline commissions credited &amp; qualification audit records
+              </p>
+            </div>
+          </div>
+          {networkRewards.length === 0 ? (
+            <p className="text-xs text-[var(--gray)]">No network commission events recorded yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[var(--border)] text-[var(--gray)]">
+                  <tr>
+                    <th className="py-2 pr-3">Date</th>
+                    <th className="py-2 pr-3">Level</th>
+                    <th className="py-2 pr-3">Referral</th>
+                    <th className="py-2 pr-3">Event</th>
+                    <th className="py-2 pr-3 text-right">Reward</th>
+                    <th className="py-2 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {networkRewards.slice(0, 25).map((r) => (
+                    <tr key={r.id} className="border-b border-[var(--border)]/60">
+                      <td className="py-2 pr-3 text-[var(--gray)]">
+                        {new Date(r.createdAt).toLocaleString("en-GB")}
+                      </td>
+                      <td className="py-2 pr-3 font-bold">
+                        L{String(r.level).padStart(2, "0")} ({r.ratePct}%)
+                      </td>
+                      <td className="py-2 pr-3 font-semibold">{r.sourceHandle}</td>
+                      <td className="py-2 pr-3 text-[var(--gray)]">
+                        {r.sourceEventType === "deposit_approve" ? "Deposit Approval" : "Parrot Activation"} ·{" "}
+                        {formatPkr(r.baseAmountPaisa)}
+                      </td>
+                      <td className="py-2 pr-3 text-right font-extrabold text-[var(--ok-t)] tabular-nums">
+                        +{formatPkr(r.rewardPaisa)}
+                      </td>
+                      <td className="py-2 text-right">
+                        <Badge variant={r.status === "credited" ? "ok" : "wait"}>
+                          {r.status === "credited" ? "credited" : r.skipReason || r.status}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

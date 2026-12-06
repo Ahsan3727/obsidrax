@@ -20,6 +20,9 @@ export async function GET() {
     withdrawals,
     ledger,
     promoRedemptions,
+    parrotPositions,
+    networkRewards,
+    teamSummary,
   ] = await Promise.all([
     Store.listUsers(),
     Store.listAnnouncements(true),
@@ -32,6 +35,9 @@ export async function GET() {
     Store.listWithdrawals(auth.ctx.userId),
     Store.listLedger(auth.ctx.userId),
     Store.listPromoRedemptions(auth.ctx.userId),
+    Store.listParrotPositions(auth.ctx.userId),
+    Store.listNetworkRewards(auth.ctx.userId),
+    Store.getTeamNetworkSummary(auth.ctx.userId),
   ]);
 
   const me = users.find((u) => u.id === auth.ctx.userId);
@@ -96,6 +102,17 @@ export async function GET() {
     tickets,
     parrotConcepts: settings.parrotTiers.filter((p) => p.enabled !== false),
     networkLevels: settings.networkLevels.filter((l) => l.enabled !== false),
+    parrotPositions,
+    networkRewards,
+    teamSummary,
+    parrotEngine: {
+      mode: settings.parrotLabMode,
+      principalReturn: settings.parrotPrincipalReturn,
+      settlementMode: settings.parrotSettlementMode,
+      requireRealDeposit: settings.requireRealDepositForParrot,
+      networkTrigger: settings.networkTrigger,
+      networkRequireActiveSponsor: settings.networkRequireActiveSponsor,
+    },
     faq: FAQ_ITEMS,
   });
 }

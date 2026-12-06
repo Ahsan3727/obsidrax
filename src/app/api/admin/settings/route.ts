@@ -16,6 +16,13 @@ const PatchSettingsSchema = z.object({
   depositFeePct: z.number().min(0).max(10).optional(),
   sessionTimeoutMin: z.number().int().min(5).max(240).optional(),
   requireAdmin2fa: z.boolean().optional(),
+  parrotLabMode: z.enum(["disabled", "reward_points", "wallet_pkr"]).optional(),
+  parrotPrincipalReturn: z.boolean().optional(),
+  parrotSettlementMode: z.enum(["auto_accrual", "manual_claim"]).optional(),
+  requireRealDepositForParrot: z.boolean().optional(),
+  networkTrigger: z.enum(["none", "deposit", "parrot_activation"]).optional(),
+  networkRequireActiveSponsor: z.boolean().optional(),
+  maxActiveParrotLiabilityPkr: z.number().int().min(0).max(1_000_000_000).optional(),
 });
 
 const InviteAdminSchema = z.object({

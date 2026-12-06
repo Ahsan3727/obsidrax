@@ -227,8 +227,8 @@ export const FAQ_ITEMS = [
     a: "When you request a withdrawal, the requested amount is atomically moved into a temporary hold inside a database transaction to prevent duplicate requests. Once settled, the bank reference is recorded; if rejected, the full held amount returns to your available balance.",
   },
   {
-    q: "Are Parrot Lab rates or Team Network percentages automated cash payouts?",
-    a: "No. Parrot Lab and Team Network reflect configured schedule tiers and direct-invite tracking. Automated daily ROI or multi-level deposit commission payouts do not run on user balances.",
+    q: "How do Parrot Lab tiers and Team Network referrals work?",
+    a: "Parrot Lab allows you to purchase active tiers from your verified PKR deposit balance. Daily yields accrue automatically at your tier rate every 24 hours, and you manually collect accrued tier yields into your withdrawable wallet balance. Team Network rewards active Level 01–N uplines when qualifying downline deposits or tier activations occur.",
   },
   {
     q: "Do giveaways require any purchase or deposit?",
@@ -246,4 +246,83 @@ export function formatPkr(paisa: number): string {
     minimumFractionDigits: whole % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+export const DAY_DURATION_MS = 86_400_000;
+
+export interface ParrotAccrualSnapshot {
+  elapsedDays: number;
+  daysEarned: number;
+  claimableDays: number;
+  claimablePaisa: number;
+  remainingDays: number;
+  nextYieldAt: string | null;
+  progressPct: number;
+  isMatured: boolean;
+}
+
+/**
+ * Pure deterministic calculation of accrued/claimable Parrot yields shared across
+ * transactional server claims and live UI countdowns.
+ */
+export function computeParrotAccrualState(
+  pos: {
+    status: "active" | "completed" | "cancelled";
+    activatedAt: Date | string;
+    nextEligibleAt: Date | string;
+    totalDays: number;
+    daysClaimed: number;
+    dailyPayoutPaisa: number;
+    settlementMode?: "auto_accrual" | "manual_claim";
+  },
+  nowMs: number = Date.now()
+): ParrotAccrualSnapshot {
+  const totalDays = Math.max(1, pos.totalDays);
+  const claimed = Math.max(0, Math.min(totalDays, pos.daysClaimed));
+  const activatedMs = new Date(pos.activatedAt).getTime();
+  const nextEligibleMs = new Date(pos.nextEligibleAt).getTime();
+
+  if (pos.status !== "active" || claimed >= totalDays) {
+    return {
+      elapsedDays: claimed,
+      daysEarned: claimed,
+      claimableDays: 0,
+      claimablePaisa: 0,
+      remainingDays: 0,
+      nextYieldAt: null,
+      progressPct: claimed >= totalDays ? 100 : Math.round((claimed / totalDays) * 100),
+      isMatured: claimed >= totalDays,
+    };
+  }
+
+  const mode = pos.settlementMode ?? "auto_accrual";
+  const elapsedWhole = Math.max(0, Math.floor((nowMs - activatedMs) / DAY_DURATION_MS));
+  const daysEarned =
+    mode === "auto_accrual"
+      ? Math.min(totalDays, elapsedWhole)
+      : Math.min(totalDays, claimed + (nowMs >= nextEligibleMs ? 1 : 0));
+
+  const claimableDays = Math.max(0, daysEarned - claimed);
+  const claimablePaisa = claimableDays * Math.max(0, pos.dailyPayoutPaisa);
+  const remainingDays = Math.max(0, totalDays - claimed);
+
+  const nextMilestoneIndex = daysEarned + 1;
+  const nextYieldMs =
+    mode === "auto_accrual"
+      ? activatedMs + nextMilestoneIndex * DAY_DURATION_MS
+      : nowMs >= nextEligibleMs
+        ? null
+        : nextEligibleMs;
+
+  const isMatured = daysEarned >= totalDays;
+  return {
+    elapsedDays: Math.min(totalDays, elapsedWhole),
+    daysEarned,
+    claimableDays,
+    claimablePaisa,
+    remainingDays,
+    nextYieldAt: isMatured && mode === "auto_accrual" ? null : nextYieldMs ? new Date(nextYieldMs).toISOString() : null,
+    progressPct: Math.min(100, Math.round((daysEarned / totalDays) * 100)),
+    isMatured,
+  };
 }

@@ -6,8 +6,10 @@ import { hashPassword, verifyPassword } from "./security";
 import { buildOtpAuthUri, generateTotpSecret, verifyTotpCode } from "./totp";
 import { AdminRole, isAdminRole, UserRole } from "./rbac";
 import {
+  DAY_DURATION_MS,
   NETWORK_LEVELS,
   PARROT_CONCEPTS,
+  computeParrotAccrualState,
   type NetworkLevelConcept,
   type ParrotConcept,
 } from "./reference";
@@ -23,6 +25,8 @@ export interface UserDTO {
   status: "active" | "unverified" | "suspended";
   referralCode: string;
   referredByCode?: string;
+  referredByUserId?: string;
+  uplineIds?: string[];
   mustChangePassword?: boolean;
   totpEnabled?: boolean;
   note: string;
@@ -128,10 +132,15 @@ export interface WalletDTO {
   userId: string;
   balancePaisa: number;
   heldPaisa: number;
+  lockedParrotPaisa?: number;
+  rewardCreditsPaisa?: number;
   totalDepositedPaisa: number;
   totalWithdrawnPaisa: number;
   totalWonPaisa?: number;
   totalPromoCreditedPaisa?: number;
+  totalParrotEarnedPaisa?: number;
+  totalNetworkEarnedPaisa?: number;
+  totalParrotStakedRealPaisa?: number;
   updatedAt: string;
 }
 
@@ -189,6 +198,11 @@ export interface LedgerEntryDTO {
     | "giveaway"
     | "giveaway_entry"
     | "giveaway_refund"
+    | "parrot_stake"
+    | "parrot_claim"
+    | "parrot_release"
+    | "network_bonus"
+    | "network_clawback"
     | "adjustment";
   amountPaisa: number;
   balanceAfterPaisa: number;
@@ -209,8 +223,94 @@ export interface PlatformSettingsDTO {
   depositFeePct: number;
   sessionTimeoutMin: number;
   requireAdmin2fa: boolean;
+  parrotLabMode: "disabled" | "reward_points" | "wallet_pkr";
+  parrotPrincipalReturn: boolean;
+  parrotSettlementMode: "auto_accrual" | "manual_claim";
+  requireRealDepositForParrot: boolean;
+  networkTrigger: "none" | "deposit" | "parrot_activation";
+  networkRequireActiveSponsor: boolean;
+  maxActiveParrotLiabilityPkr: number;
   parrotTiers: ParrotConcept[];
   networkLevels: NetworkLevelConcept[];
+}
+
+export interface ParrotPositionDTO {
+  id: string;
+  userId: string;
+  userName?: string;
+  userHandle?: string;
+  tierId: number;
+  tierName: string;
+  tierColour: string;
+  parrotEmoji: string;
+  eggEmoji: string;
+  amountPaisa: number;
+  realDepositUsedPaisa: number;
+  dailyRatePct: number;
+  dailyPayoutPaisa: number;
+  totalDays: number;
+  daysClaimed: number;
+  totalCreditedPaisa: number;
+  principalAction: "return" | "consumed";
+  payoutCurrency: "wallet_pkr" | "reward_credit";
+  settlementMode: "auto_accrual" | "manual_claim";
+  status: "active" | "completed" | "cancelled";
+  activatedAt: string;
+  lastClaimedAt: string | null;
+  nextEligibleAt: string;
+  maturesAt: string;
+  completedAt: string | null;
+}
+
+export interface NetworkRewardDTO {
+  id: string;
+  earnerUserId: string;
+  sourceUserId: string;
+  sourceName: string;
+  sourceHandle: string;
+  sourceEventType: "deposit_approve" | "parrot_activate";
+  sourceRefId: string;
+  level: number;
+  ratePct: number;
+  baseAmountPaisa: number;
+  rewardPaisa: number;
+  status: "credited" | "skipped_unqualified" | "skipped_inactive_level";
+  skipReason: string;
+  ledgerEntryId: string;
+  createdAt: string;
+}
+
+export interface TeamNetworkMemberNode {
+  id: string;
+  name: string;
+  username: string;
+  status: string;
+  joinedAt: string;
+  level: number;
+  depositedPaisa: number;
+  activeParrots: number;
+}
+
+export interface TeamLevelBreakdownDTO {
+  levelNumber: number;
+  level: string;
+  relationship: string;
+  ratePct: number;
+  enabled: boolean;
+  memberCount: number;
+  activeDepositorCount: number;
+  depositedPaisa: number;
+  activeParrotsCount: number;
+  earnedPaisa: number;
+  members: TeamNetworkMemberNode[];
+}
+
+export interface TeamNetworkSummaryDTO {
+  totalTeamMembers: number;
+  totalDepositedPaisa: number;
+  totalEarnedPaisa: number;
+  isQualifiedSponsor: boolean;
+  levels: TeamLevelBreakdownDTO[];
 }
 
 interface InternalUser extends UserDTO {
@@ -250,6 +350,8 @@ interface SandboxState {
   >;
   tickets: Array<Omit<SupportTicketDTO, "userName" | "userHandle">>;
   announcements: AnnouncementDTO[];
+  parrotPositions: ParrotPositionDTO[];
+  networkRewards: Array<Omit<NetworkRewardDTO, "sourceName" | "sourceHandle">>;
   auditLogs: AuditLogDTO[];
   settings: PlatformSettingsDTO;
   seq: Record<string, number>;
@@ -622,6 +724,8 @@ async function createInitialSandbox(): Promise<SandboxState> {
     giveaways,
     tickets,
     announcements,
+    parrotPositions: [],
+    networkRewards: [],
     auditLogs,
     settings: {
       siteName: "OBSIDRAX",
@@ -635,10 +739,17 @@ async function createInitialSandbox(): Promise<SandboxState> {
       depositFeePct: 1,
       sessionTimeoutMin: 30,
       requireAdmin2fa: false,
+      parrotLabMode: "wallet_pkr",
+      parrotPrincipalReturn: false,
+      parrotSettlementMode: "auto_accrual",
+      requireRealDepositForParrot: true,
+      networkTrigger: "deposit",
+      networkRequireActiveSponsor: false,
+      maxActiveParrotLiabilityPkr: 0,
       parrotTiers: PARROT_CONCEPTS.map((p) => ({ ...p })),
       networkLevels: NETWORK_LEVELS.map((l) => ({ ...l })),
     },
-    seq: { u: 1025, a: 3, p: 3, g: 2, t: 3004, n: 2, l: 2, r: 0, d: 1010, w: 2000, led: 20 },
+    seq: { u: 1025, a: 3, p: 3, g: 2, t: 3004, n: 2, l: 2, r: 0, d: 1010, w: 2000, led: 20, pp: 0, nr: 0 },
   };
 }
 
@@ -660,27 +771,468 @@ function nextSeq(sb: SandboxState, key: string, prefix: string): string {
   return `${prefix}${sb.seq[key]}`;
 }
 
+function hexId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
+}
+
+function defaultEngineSettings() {
+  return {
+    parrotLabMode: "wallet_pkr" as const,
+    parrotPrincipalReturn: false,
+    parrotSettlementMode: "auto_accrual" as const,
+    requireRealDepositForParrot: true,
+    networkTrigger: "deposit" as const,
+    networkRequireActiveSponsor: false,
+    maxActiveParrotLiabilityPkr: 0,
+  };
+}
+
 function toWalletDTO(doc: {
   _id?: string;
   userId?: string;
   balancePaisa: number;
   heldPaisa: number;
+  lockedParrotPaisa?: number;
+  rewardCreditsPaisa?: number;
   totalDepositedPaisa: number;
   totalWithdrawnPaisa: number;
   totalWonPaisa?: number;
   totalPromoCreditedPaisa?: number;
+  totalParrotEarnedPaisa?: number;
+  totalNetworkEarnedPaisa?: number;
+  totalParrotStakedRealPaisa?: number;
   updatedAt: Date | string;
 }): WalletDTO {
   return {
     userId: String(doc._id ?? doc.userId ?? ""),
     balancePaisa: doc.balancePaisa,
     heldPaisa: doc.heldPaisa,
+    lockedParrotPaisa: doc.lockedParrotPaisa ?? 0,
+    rewardCreditsPaisa: doc.rewardCreditsPaisa ?? 0,
     totalDepositedPaisa: doc.totalDepositedPaisa,
     totalWithdrawnPaisa: doc.totalWithdrawnPaisa,
     totalWonPaisa: doc.totalWonPaisa ?? 0,
     totalPromoCreditedPaisa: doc.totalPromoCreditedPaisa ?? 0,
+    totalParrotEarnedPaisa: doc.totalParrotEarnedPaisa ?? 0,
+    totalNetworkEarnedPaisa: doc.totalNetworkEarnedPaisa ?? 0,
+    totalParrotStakedRealPaisa: doc.totalParrotStakedRealPaisa ?? 0,
     updatedAt: doc.updatedAt instanceof Date ? doc.updatedAt.toISOString() : doc.updatedAt,
   };
+}
+
+function toParrotPositionDTO(
+  doc: {
+    _id?: string;
+    id?: string;
+    userId: string;
+    tierId: number;
+    tierName: string;
+    tierColour: string;
+    parrotEmoji: string;
+    eggEmoji: string;
+    amountPaisa: number;
+    realDepositUsedPaisa: number;
+    dailyRatePct: number;
+    dailyPayoutPaisa: number;
+    totalDays: number;
+    daysClaimed: number;
+    totalCreditedPaisa: number;
+    principalAction: "return" | "consumed";
+    payoutCurrency: "wallet_pkr" | "reward_credit";
+    settlementMode: "auto_accrual" | "manual_claim";
+    status: "active" | "completed" | "cancelled";
+    activatedAt: Date | string;
+    lastClaimedAt: Date | string | null;
+    nextEligibleAt: Date | string;
+    maturesAt: Date | string;
+    completedAt: Date | string | null;
+  },
+  userMap?: Map<string, { name: string; username: string }>
+): ParrotPositionDTO {
+  const u = userMap?.get(doc.userId);
+  return {
+    id: String(doc._id ?? doc.id ?? ""),
+    userId: doc.userId,
+    ...(u ? { userName: u.name, userHandle: `@${u.username}` } : {}),
+    tierId: doc.tierId,
+    tierName: doc.tierName,
+    tierColour: doc.tierColour,
+    parrotEmoji: doc.parrotEmoji,
+    eggEmoji: doc.eggEmoji,
+    amountPaisa: doc.amountPaisa,
+    realDepositUsedPaisa: doc.realDepositUsedPaisa ?? 0,
+    dailyRatePct: doc.dailyRatePct,
+    dailyPayoutPaisa: doc.dailyPayoutPaisa,
+    totalDays: doc.totalDays,
+    daysClaimed: doc.daysClaimed,
+    totalCreditedPaisa: doc.totalCreditedPaisa,
+    principalAction: doc.principalAction ?? "consumed",
+    payoutCurrency: doc.payoutCurrency ?? "wallet_pkr",
+    settlementMode: doc.settlementMode ?? "auto_accrual",
+    status: doc.status,
+    activatedAt: doc.activatedAt instanceof Date ? doc.activatedAt.toISOString() : doc.activatedAt,
+    lastClaimedAt: doc.lastClaimedAt
+      ? doc.lastClaimedAt instanceof Date
+        ? doc.lastClaimedAt.toISOString()
+        : doc.lastClaimedAt
+      : null,
+    nextEligibleAt: doc.nextEligibleAt instanceof Date ? doc.nextEligibleAt.toISOString() : doc.nextEligibleAt,
+    maturesAt: doc.maturesAt instanceof Date ? doc.maturesAt.toISOString() : doc.maturesAt,
+    completedAt: doc.completedAt
+      ? doc.completedAt instanceof Date
+        ? doc.completedAt.toISOString()
+        : doc.completedAt
+      : null,
+  };
+}
+
+/** Walk up to 10 referral hops safely in MongoDB (handles both stored uplineIds and legacy referredByCode). */
+async function resolveUplineChainMongo(
+  startUserId: string,
+  session?: mongoose.ClientSession
+): Promise<string[]> {
+  const User = Models.User();
+  const findU = (filter: Record<string, unknown>) =>
+    session ? User.findOne(filter).session(session).lean() : User.findOne(filter).lean();
+
+  const source = await findU({ _id: startUserId });
+  if (!source) return [];
+  if (source.uplineIds && source.uplineIds.length > 0) {
+    return source.uplineIds.filter((id) => id !== startUserId).slice(0, 10);
+  }
+
+  const chain: string[] = [];
+  const seen = new Set<string>([startUserId]);
+  let nextRefCode = source.referredByCode?.trim().toUpperCase() || "";
+  while (nextRefCode && chain.length < 10) {
+    const sponsor = await findU({ referralCode: nextRefCode });
+    if (!sponsor || seen.has(sponsor._id)) break;
+    chain.push(sponsor._id);
+    seen.add(sponsor._id);
+    if (sponsor.uplineIds && sponsor.uplineIds.length > 0) {
+      for (const ancestorId of sponsor.uplineIds) {
+        if (!seen.has(ancestorId) && chain.length < 10) {
+          chain.push(ancestorId);
+          seen.add(ancestorId);
+        }
+      }
+      break;
+    }
+    nextRefCode = sponsor.referredByCode?.trim().toUpperCase() || "";
+  }
+  return chain;
+}
+
+function resolveUplineChainSandbox(sb: SandboxState, startUserId: string): string[] {
+  const source = sb.users.find((u) => u.id === startUserId);
+  if (!source) return [];
+  if (source.uplineIds && source.uplineIds.length > 0) {
+    return source.uplineIds.filter((id) => id !== startUserId).slice(0, 10);
+  }
+  const byCode = new Map(sb.users.map((u) => [u.referralCode.toUpperCase(), u]));
+  const chain: string[] = [];
+  const seen = new Set<string>([startUserId]);
+  let nextCode = source.referredByCode?.trim().toUpperCase() || "";
+  while (nextCode && chain.length < 10) {
+    const sponsor = byCode.get(nextCode);
+    if (!sponsor || seen.has(sponsor.id)) break;
+    chain.push(sponsor.id);
+    seen.add(sponsor.id);
+    nextCode = sponsor.referredByCode?.trim().toUpperCase() || "";
+  }
+  return chain;
+}
+
+async function distributeNetworkRewardsMongo(params: {
+  session: mongoose.ClientSession;
+  sourceUserId: string;
+  sourceHandle: string;
+  sourceEventType: "deposit_approve" | "parrot_activate";
+  sourceRefId: string;
+  baseAmountPaisa: number;
+  settings: PlatformSettingsDTO;
+}) {
+  const { session, sourceUserId, sourceHandle, sourceEventType, sourceRefId, baseAmountPaisa, settings } = params;
+  if (baseAmountPaisa <= 0) return;
+
+  const uplines = await resolveUplineChainMongo(sourceUserId, session);
+  if (uplines.length === 0) return;
+
+  const levels = settings.networkLevels;
+  const maxDepth = Math.min(uplines.length, levels.length);
+  const nowDate = new Date();
+
+  for (let i = 0; i < maxDepth; i++) {
+    const levelCfg = levels[i]!;
+    const earnerId = uplines[i]!;
+    const levelNum = i + 1;
+
+    if (levelCfg.enabled === false || levelCfg.sampleRatePct <= 0) {
+      await Models.NetworkReward().create(
+        [
+          {
+            _id: hexId("NR"),
+            earnerUserId: earnerId,
+            sourceUserId,
+            sourceEventType,
+            sourceRefId,
+            level: levelNum,
+            ratePct: levelCfg.sampleRatePct,
+            baseAmountPaisa,
+            rewardPaisa: 0,
+            status: "skipped_inactive_level",
+            skipReason: `${levelCfg.level} is disabled or 0%`,
+            ledgerEntryId: "",
+            createdAt: nowDate,
+          },
+        ],
+        { session }
+      );
+      continue;
+    }
+
+    const rewardPaisa = Math.round((baseAmountPaisa * levelCfg.sampleRatePct) / 100);
+    if (rewardPaisa <= 0) continue;
+
+    const earner = await Models.User().findById(earnerId).session(session).lean();
+    if (!earner || earner.status !== "active") {
+      await Models.NetworkReward().create(
+        [
+          {
+            _id: hexId("NR"),
+            earnerUserId: earnerId,
+            sourceUserId,
+            sourceEventType,
+            sourceRefId,
+            level: levelNum,
+            ratePct: levelCfg.sampleRatePct,
+            baseAmountPaisa,
+            rewardPaisa: 0,
+            status: "skipped_unqualified",
+            skipReason: "Sponsor account is not active",
+            ledgerEntryId: "",
+            createdAt: nowDate,
+          },
+        ],
+        { session }
+      );
+      continue;
+    }
+
+    if (settings.networkRequireActiveSponsor) {
+      const [earnerWallet, activeParrotCount] = await Promise.all([
+        Models.Wallet().findById(earnerId).session(session).lean(),
+        Models.ParrotPosition().countDocuments({ userId: earnerId, status: { $in: ["active", "completed"] } }).session(session),
+      ]);
+      if ((earnerWallet?.totalDepositedPaisa ?? 0) <= 0 && activeParrotCount === 0) {
+        await Models.NetworkReward().create(
+          [
+            {
+              _id: hexId("NR"),
+              earnerUserId: earnerId,
+              sourceUserId,
+              sourceEventType,
+              sourceRefId,
+              level: levelNum,
+              ratePct: levelCfg.sampleRatePct,
+              baseAmountPaisa,
+              rewardPaisa: 0,
+              status: "skipped_unqualified",
+              skipReason: "Requires active deposit or Parrot tier to earn",
+              ledgerEntryId: "",
+              createdAt: nowDate,
+            },
+          ],
+          { session }
+        );
+        continue;
+      }
+    }
+
+    const updatedWallet = await Models.Wallet().findByIdAndUpdate(
+      earnerId,
+      {
+        $inc: { balancePaisa: rewardPaisa, totalNetworkEarnedPaisa: rewardPaisa },
+        $set: { updatedAt: nowDate },
+        $setOnInsert: {
+          heldPaisa: 0,
+          lockedParrotPaisa: 0,
+          rewardCreditsPaisa: 0,
+          totalDepositedPaisa: 0,
+          totalWithdrawnPaisa: 0,
+          totalWonPaisa: 0,
+          totalPromoCreditedPaisa: 0,
+          totalParrotEarnedPaisa: 0,
+          totalParrotStakedRealPaisa: 0,
+        },
+      },
+      { upsert: true, new: true, session }
+    );
+
+    const ledId = hexId("LED");
+    await Models.LedgerEntry().create(
+      [
+        {
+          _id: ledId,
+          userId: earnerId,
+          kind: "network_bonus",
+          amountPaisa: rewardPaisa,
+          balanceAfterPaisa: updatedWallet!.balancePaisa,
+          referenceId: sourceRefId,
+          idempotencyKey: `net:${sourceEventType}:${sourceRefId}:L${levelNum}:${earnerId}`,
+          description: `${levelCfg.level} (${levelCfg.sampleRatePct}%) reward from @${sourceHandle}`,
+          createdAt: nowDate,
+        },
+      ],
+      { session }
+    );
+
+    await Models.NetworkReward().create(
+      [
+        {
+          _id: hexId("NR"),
+          earnerUserId: earnerId,
+          sourceUserId,
+          sourceEventType,
+          sourceRefId,
+          level: levelNum,
+          ratePct: levelCfg.sampleRatePct,
+          baseAmountPaisa,
+          rewardPaisa,
+          status: "credited",
+          skipReason: "",
+          ledgerEntryId: ledId,
+          createdAt: nowDate,
+        },
+      ],
+      { session }
+    );
+  }
+}
+
+async function distributeNetworkRewardsSandbox(params: {
+  sb: SandboxState;
+  getWalletFn: (userId: string) => Promise<WalletDTO>;
+  sourceUserId: string;
+  sourceHandle: string;
+  sourceEventType: "deposit_approve" | "parrot_activate";
+  sourceRefId: string;
+  baseAmountPaisa: number;
+  settings: PlatformSettingsDTO;
+}) {
+  const { sb, getWalletFn, sourceUserId, sourceHandle, sourceEventType, sourceRefId, baseAmountPaisa, settings } = params;
+  if (baseAmountPaisa <= 0) return;
+
+  const uplines = resolveUplineChainSandbox(sb, sourceUserId);
+  if (uplines.length === 0) return;
+
+  const levels = settings.networkLevels;
+  const maxDepth = Math.min(uplines.length, levels.length);
+  const nowIso = new Date().toISOString();
+
+  for (let i = 0; i < maxDepth; i++) {
+    const levelCfg = levels[i]!;
+    const earnerId = uplines[i]!;
+    const levelNum = i + 1;
+
+    if (levelCfg.enabled === false || levelCfg.sampleRatePct <= 0) {
+      sb.networkRewards.unshift({
+        id: nextSeq(sb, "nr", "NR-"),
+        earnerUserId: earnerId,
+        sourceUserId,
+        sourceEventType,
+        sourceRefId,
+        level: levelNum,
+        ratePct: levelCfg.sampleRatePct,
+        baseAmountPaisa,
+        rewardPaisa: 0,
+        status: "skipped_inactive_level",
+        skipReason: `${levelCfg.level} is disabled or 0%`,
+        ledgerEntryId: "",
+        createdAt: nowIso,
+      });
+      continue;
+    }
+
+    const rewardPaisa = Math.round((baseAmountPaisa * levelCfg.sampleRatePct) / 100);
+    if (rewardPaisa <= 0) continue;
+
+    const earner = sb.users.find((u) => u.id === earnerId);
+    if (!earner || earner.status !== "active") {
+      sb.networkRewards.unshift({
+        id: nextSeq(sb, "nr", "NR-"),
+        earnerUserId: earnerId,
+        sourceUserId,
+        sourceEventType,
+        sourceRefId,
+        level: levelNum,
+        ratePct: levelCfg.sampleRatePct,
+        baseAmountPaisa,
+        rewardPaisa: 0,
+        status: "skipped_unqualified",
+        skipReason: "Sponsor account is not active",
+        ledgerEntryId: "",
+        createdAt: nowIso,
+      });
+      continue;
+    }
+
+    const ew = await getWalletFn(earnerId);
+    const hasParrot = sb.parrotPositions.some((p) => p.userId === earnerId && p.status !== "cancelled");
+    if (settings.networkRequireActiveSponsor && ew.totalDepositedPaisa <= 0 && !hasParrot) {
+      sb.networkRewards.unshift({
+        id: nextSeq(sb, "nr", "NR-"),
+        earnerUserId: earnerId,
+        sourceUserId,
+        sourceEventType,
+        sourceRefId,
+        level: levelNum,
+        ratePct: levelCfg.sampleRatePct,
+        baseAmountPaisa,
+        rewardPaisa: 0,
+        status: "skipped_unqualified",
+        skipReason: "Requires active deposit or Parrot tier to earn",
+        ledgerEntryId: "",
+        createdAt: nowIso,
+      });
+      continue;
+    }
+
+    const idemp = `net:${sourceEventType}:${sourceRefId}:L${levelNum}:${earnerId}`;
+    if (sb.ledger.some((l) => l.idempotencyKey === idemp)) continue;
+
+    ew.balancePaisa += rewardPaisa;
+    ew.totalNetworkEarnedPaisa = (ew.totalNetworkEarnedPaisa ?? 0) + rewardPaisa;
+    ew.updatedAt = nowIso;
+    sb.wallets.set(earnerId, ew);
+    const ledId = nextSeq(sb, "led", "LED-");
+    sb.ledger.unshift({
+      id: ledId,
+      userId: earnerId,
+      kind: "network_bonus",
+      amountPaisa: rewardPaisa,
+      balanceAfterPaisa: ew.balancePaisa,
+      referenceId: sourceRefId,
+      idempotencyKey: idemp,
+      description: `${levelCfg.level} (${levelCfg.sampleRatePct}%) reward from @${sourceHandle}`,
+      createdAt: nowIso,
+    });
+    sb.networkRewards.unshift({
+      id: nextSeq(sb, "nr", "NR-"),
+      earnerUserId: earnerId,
+      sourceUserId,
+      sourceEventType,
+      sourceRefId,
+      level: levelNum,
+      ratePct: levelCfg.sampleRatePct,
+      baseAmountPaisa,
+      rewardPaisa,
+      status: "credited",
+      skipReason: "",
+      ledgerEntryId: ledId,
+      createdAt: nowIso,
+    });
+  }
 }
 
 function computePromoBonusPaisa(
@@ -756,7 +1308,7 @@ async function ensureMongoBootstrap() {
   return db;
 }
 
-class TxReject extends Error {}
+class TxReject extends Error { }
 
 export const Store = {
   async mode(): Promise<"mongodb" | "sandbox"> {
@@ -794,6 +1346,8 @@ export const Store = {
         status: u.status,
         referralCode: u.referralCode,
         referredByCode: u.referredByCode,
+        referredByUserId: u.referredByUserId || undefined,
+        uplineIds: u.uplineIds ?? [],
         mustChangePassword: u.mustChangePassword,
         totpEnabled: Boolean(u.totpEnabled),
         note: u.note,
@@ -829,6 +1383,7 @@ export const Store = {
     const email = input.email.trim().toLowerCase();
     const passwordHash = await hashPassword(input.password);
     const refCode = `OBX${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const cleanReferredBy = input.referralCode?.trim().toUpperCase() || undefined;
 
     if ((await this.mode()) === "mongodb") {
       const settings = await this.getSettings();
@@ -839,8 +1394,26 @@ export const Store = {
       if (exists) {
         return { ok: false, error: "Username or email is already registered." };
       }
+
+      let referredByUserId = "";
+      let uplineIds: string[] = [];
+      if (cleanReferredBy) {
+        const sponsor = await Models.User()
+          .findOne({ referralCode: cleanReferredBy, status: "active" })
+          .lean();
+        if (!sponsor) {
+          return {
+            ok: false,
+            error: "Referral code is invalid or inactive. Leave blank if you do not have an invite code.",
+          };
+        }
+        referredByUserId = sponsor._id;
+        const sponsorChain = await resolveUplineChainMongo(sponsor._id);
+        uplineIds = [sponsor._id, ...sponsorChain].slice(0, 10);
+      }
+
       const created = await Models.User().create({
-        _id: `U-${Date.now()}-${crypto.randomInt(100, 999)}`,
+        _id: hexId("U"),
         name: input.name.trim(),
         username,
         email,
@@ -849,11 +1422,20 @@ export const Store = {
         role: "member",
         status: "active",
         referralCode: refCode,
-        referredByCode: input.referralCode?.trim() || undefined,
+        referredByCode: cleanReferredBy,
+        referredByUserId,
+        uplineIds,
         note: "",
       });
       await Models.Wallet().create({ _id: created._id });
-      await this.addAudit(input.name.trim(), "member", "user", "Member registered", created._id, `@${username}`);
+      await this.addAudit(
+        input.name.trim(),
+        "member",
+        "user",
+        "Member registered",
+        created._id,
+        cleanReferredBy ? `@${username} · ref ${cleanReferredBy}` : `@${username}`
+      );
       return {
         ok: true,
         user: {
@@ -866,6 +1448,8 @@ export const Store = {
           status: created.status,
           referralCode: created.referralCode,
           referredByCode: created.referredByCode,
+          referredByUserId: created.referredByUserId || undefined,
+          uplineIds: created.uplineIds ?? [],
           note: created.note,
           joinedAt: created.joinedAt.toISOString(),
           lastSeenAt: created.lastSeenAt.toISOString(),
@@ -880,6 +1464,23 @@ export const Store = {
     if (sb.users.some((u) => u.email.toLowerCase() === email || u.username.toLowerCase() === username)) {
       return { ok: false, error: "Username or email is already registered." };
     }
+
+    let sbReferredByUserId = "";
+    let sbUplineIds: string[] = [];
+    if (cleanReferredBy) {
+      const sponsor = sb.users.find(
+        (u) => u.referralCode.toUpperCase() === cleanReferredBy && u.status === "active"
+      );
+      if (!sponsor) {
+        return {
+          ok: false,
+          error: "Referral code is invalid or inactive. Leave blank if you do not have an invite code.",
+        };
+      }
+      sbReferredByUserId = sponsor.id;
+      sbUplineIds = [sponsor.id, ...resolveUplineChainSandbox(sb, sponsor.id)].slice(0, 10);
+    }
+
     const newUser: InternalUser = {
       id: nextSeq(sb, "u", "U-"),
       name: input.name.trim(),
@@ -890,13 +1491,22 @@ export const Store = {
       role: "member",
       status: "active",
       referralCode: refCode,
-      referredByCode: input.referralCode?.trim() || undefined,
+      referredByCode: cleanReferredBy,
+      referredByUserId: sbReferredByUserId || undefined,
+      uplineIds: sbUplineIds,
       note: "",
       joinedAt: new Date().toISOString(),
       lastSeenAt: new Date().toISOString(),
     };
     sb.users.unshift(newUser);
-    await this.addAudit(newUser.name, "member", "user", "Member registered", newUser.id, `@${username}`);
+    await this.addAudit(
+      newUser.name,
+      "member",
+      "user",
+      "Member registered",
+      newUser.id,
+      cleanReferredBy ? `@${username} · ref ${cleanReferredBy}` : `@${username}`
+    );
     return { ok: true, user: stripUser(newUser) };
   },
 
@@ -913,6 +1523,8 @@ export const Store = {
         status: u.status,
         referralCode: u.referralCode,
         referredByCode: u.referredByCode,
+        referredByUserId: u.referredByUserId || undefined,
+        uplineIds: u.uplineIds ?? [],
         mustChangePassword: u.mustChangePassword,
         note: u.note,
         joinedAt: u.joinedAt.toISOString(),
@@ -2383,11 +2995,13 @@ export const Store = {
   async getSettings(): Promise<PlatformSettingsDTO> {
     const defaultTiers = PARROT_CONCEPTS.map((p) => ({ ...p }));
     const defaultLevels = NETWORK_LEVELS.map((l) => ({ ...l }));
+    const engDefaults = defaultEngineSettings();
     if ((await this.mode()) === "mongodb") {
       const doc = await Models.PlatformSetting().findById("default").lean();
       if (doc) {
         const { _id: _ignored, parrotTiers, networkLevels, ...rest } = doc;
         return {
+          ...engDefaults,
           ...rest,
           parrotTiers: parrotTiers?.length ? parrotTiers.map((p) => ({ ...p, enabled: p.enabled !== false })) : defaultTiers,
           networkLevels: networkLevels?.length
@@ -2398,6 +3012,7 @@ export const Store = {
     }
     const sb = await getSandbox();
     return {
+      ...engDefaults,
       ...sb.settings,
       parrotTiers: sb.settings.parrotTiers?.length ? sb.settings.parrotTiers.map((p) => ({ ...p })) : defaultTiers,
       networkLevels: sb.settings.networkLevels?.length
@@ -2709,8 +3324,15 @@ export const Store = {
             _id: userId,
             balancePaisa: 0,
             heldPaisa: 0,
+            lockedParrotPaisa: 0,
+            rewardCreditsPaisa: 0,
             totalDepositedPaisa: 0,
             totalWithdrawnPaisa: 0,
+            totalWonPaisa: 0,
+            totalPromoCreditedPaisa: 0,
+            totalParrotEarnedPaisa: 0,
+            totalNetworkEarnedPaisa: 0,
+            totalParrotStakedRealPaisa: 0,
             updatedAt: new Date(),
           },
         },
@@ -2725,10 +3347,15 @@ export const Store = {
         userId,
         balancePaisa: 0,
         heldPaisa: 0,
+        lockedParrotPaisa: 0,
+        rewardCreditsPaisa: 0,
         totalDepositedPaisa: 0,
         totalWithdrawnPaisa: 0,
         totalWonPaisa: 0,
         totalPromoCreditedPaisa: 0,
+        totalParrotEarnedPaisa: 0,
+        totalNetworkEarnedPaisa: 0,
+        totalParrotStakedRealPaisa: 0,
         updatedAt: new Date().toISOString(),
       };
       sb.wallets.set(userId, w);
@@ -2929,6 +3556,7 @@ export const Store = {
     if (decision === "reject" && cleanNote.length < 3) {
       return { ok: false, error: "Provide a rejection reason (min 3 characters)." };
     }
+    const settings = await this.getSettings();
 
     if ((await this.mode()) === "mongodb") {
       const session = await mongoose.startSession();
@@ -2956,19 +3584,29 @@ export const Store = {
 
           let appliedBonusPaisa = 0;
           if (decision === "approve") {
-            let wallet = await Models.Wallet().findByIdAndUpdate(
+            const wallet = await Models.Wallet().findByIdAndUpdate(
               dep.userId,
               {
                 $inc: { balancePaisa: dep.netPaisa, totalDepositedPaisa: dep.netPaisa },
                 $set: { updatedAt: new Date() },
-                $setOnInsert: { heldPaisa: 0, totalWithdrawnPaisa: 0, totalWonPaisa: 0, totalPromoCreditedPaisa: 0 },
+                $setOnInsert: {
+                  heldPaisa: 0,
+                  lockedParrotPaisa: 0,
+                  rewardCreditsPaisa: 0,
+                  totalWithdrawnPaisa: 0,
+                  totalWonPaisa: 0,
+                  totalPromoCreditedPaisa: 0,
+                  totalParrotEarnedPaisa: 0,
+                  totalNetworkEarnedPaisa: 0,
+                  totalParrotStakedRealPaisa: 0,
+                },
               },
               { upsert: true, new: true, session }
             );
             await Models.LedgerEntry().create(
               [
                 {
-                  _id: `LED-${Date.now()}-${crypto.randomInt(100, 999)}`,
+                  _id: hexId("LED"),
                   userId: dep.userId,
                   kind: "deposit",
                   amountPaisa: dep.netPaisa,
@@ -3011,8 +3649,8 @@ export const Store = {
                       },
                       { new: true, session }
                     );
-                    const ledBonusId = `LED-${Date.now()}-${crypto.randomInt(100, 999)}`;
-                    const redId = `PR-${Date.now()}-${crypto.randomInt(10, 99)}`;
+                    const ledBonusId = hexId("LED");
+                    const redId = hexId("PR");
                     await Models.PromoRedemption().create(
                       [
                         {
@@ -3053,20 +3691,33 @@ export const Store = {
                     promoBonusPaisa: appliedBonusPaisa,
                     ...(appliedBonusPaisa === 0
                       ? {
-                          note: `${cleanNote ? `${cleanNote} · ` : ""}Promo ${dep.promoCode} skipped (expired/limit reached)`,
-                        }
+                        note: `${cleanNote ? `${cleanNote} · ` : ""}Promo ${dep.promoCode} skipped (expired/limit reached)`,
+                      }
                       : {}),
                   },
                 },
                 { session }
               );
             }
+
+            if (settings.networkTrigger === "deposit") {
+              const sourceUser = await Models.User().findById(dep.userId).session(session).lean();
+              await distributeNetworkRewardsMongo({
+                session,
+                sourceUserId: dep.userId,
+                sourceHandle: sourceUser?.username ?? dep.userId,
+                sourceEventType: "deposit_approve",
+                sourceRefId: dep._id,
+                baseAmountPaisa: dep.netPaisa,
+                settings,
+              });
+            }
           }
 
           await Models.AuditLog().create(
             [
               {
-                _id: `L-${Date.now()}-${crypto.randomInt(10, 99)}`,
+                _id: hexId("L"),
                 actorName: actor.name,
                 actorRole: actor.role,
                 type: "tx",
@@ -3164,6 +3815,20 @@ export const Store = {
         if (appliedBonusPaisa === 0) {
           dep.note = `${cleanNote ? `${cleanNote} · ` : ""}Promo ${dep.promoCode} skipped`;
         }
+      }
+
+      if (settings.networkTrigger === "deposit") {
+        const sourceUser = sb.users.find((u) => u.id === dep.userId);
+        await distributeNetworkRewardsSandbox({
+          sb,
+          getWalletFn: (uid) => this.getWallet(uid),
+          sourceUserId: dep.userId,
+          sourceHandle: sourceUser?.username ?? dep.userId,
+          sourceEventType: "deposit_approve",
+          sourceRefId: dep.id,
+          baseAmountPaisa: dep.netPaisa,
+          settings,
+        });
       }
     }
     await this.addAudit(actor.name, actor.role, "tx", decision === "approve" ? "Approved deposit" : "Rejected deposit", dep.id, dep.txRef);
@@ -3945,21 +4610,910 @@ export const Store = {
     return a;
   },
 
-  async exportPlatformJson(actor: { name: string; role: string }) {
-    const [users, deposits, withdrawals, ledger, promos, giveaways, announcements, tickets, auditLogs, settings] = await Promise.all([
-      this.listUsers(),
-      this.listDeposits(),
-      this.listWithdrawals(),
-      this.listLedger(),
-      this.listPromos(),
-      this.listGiveaways(),
-      this.listAnnouncements(false),
-      this.listTickets(),
-      this.listAuditLogs(),
+  async listParrotPositions(userId?: string): Promise<ParrotPositionDTO[]> {
+    const users = await this.listUsers();
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    if ((await this.mode()) === "mongodb") {
+      const q = userId ? { userId } : {};
+      const docs = await Models.ParrotPosition().find(q).sort({ activatedAt: -1 }).limit(300).lean();
+      return docs.map((p) => toParrotPositionDTO(p, userId ? undefined : userMap));
+    }
+    const sb = await getSandbox();
+    const items = userId ? sb.parrotPositions.filter((p) => p.userId === userId) : sb.parrotPositions;
+    return items.map((p) => toParrotPositionDTO(p, userId ? undefined : userMap));
+  },
+
+  async listNetworkRewards(earnerUserId?: string): Promise<NetworkRewardDTO[]> {
+    const users = await this.listUsers();
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    if ((await this.mode()) === "mongodb") {
+      const q = earnerUserId ? { earnerUserId } : {};
+      const docs = await Models.NetworkReward().find(q).sort({ createdAt: -1 }).limit(300).lean();
+      return docs.map((r) => {
+        const src = userMap.get(r.sourceUserId);
+        return {
+          id: r._id,
+          earnerUserId: r.earnerUserId,
+          sourceUserId: r.sourceUserId,
+          sourceName: src?.name ?? "Member",
+          sourceHandle: src ? `@${src.username}` : r.sourceUserId,
+          sourceEventType: r.sourceEventType,
+          sourceRefId: r.sourceRefId,
+          level: r.level,
+          ratePct: r.ratePct,
+          baseAmountPaisa: r.baseAmountPaisa,
+          rewardPaisa: r.rewardPaisa,
+          status: r.status,
+          skipReason: r.skipReason ?? "",
+          ledgerEntryId: r.ledgerEntryId ?? "",
+          createdAt: r.createdAt.toISOString(),
+        };
+      });
+    }
+    const sb = await getSandbox();
+    const items = earnerUserId
+      ? sb.networkRewards.filter((r) => r.earnerUserId === earnerUserId)
+      : sb.networkRewards;
+    return items.map((r) => {
+      const src = userMap.get(r.sourceUserId);
+      return {
+        ...r,
+        sourceName: src?.name ?? "Member",
+        sourceHandle: src ? `@${src.username}` : r.sourceUserId,
+      };
+    });
+  },
+
+  async getTeamNetworkSummary(userId: string): Promise<TeamNetworkSummaryDTO> {
+    const [settings, users, wallets, positions, rewards, myWallet] = await Promise.all([
       this.getSettings(),
+      this.listUsers(),
+      this.listAllWallets(),
+      this.listParrotPositions(),
+      this.listNetworkRewards(userId),
+      this.getWallet(userId),
     ]);
+
+    const userById = new Map(users.map((u) => [u.id, u]));
+    const codeToUser = new Map(users.map((u) => [u.referralCode.toUpperCase(), u]));
+    const activeParrotCountByUser = new Map<string, number>();
+    for (const p of positions) {
+      if (p.status === "active") {
+        activeParrotCountByUser.set(p.userId, (activeParrotCountByUser.get(p.userId) ?? 0) + 1);
+      }
+    }
+
+    const resolveDepthFromMe = (member: UserDTO): number | null => {
+      if (member.id === userId) return null;
+      if (member.uplineIds && member.uplineIds.length > 0) {
+        const idx = member.uplineIds.indexOf(userId);
+        return idx >= 0 ? idx + 1 : null;
+      }
+      // Fallback cycle-safe walk for legacy accounts without populated uplineIds
+      const seen = new Set<string>([member.id]);
+      let curCode = member.referredByCode?.trim().toUpperCase() || "";
+      let depth = 1;
+      while (curCode && depth <= 10) {
+        const up = codeToUser.get(curCode);
+        if (!up || seen.has(up.id)) break;
+        if (up.id === userId) return depth;
+        seen.add(up.id);
+        curCode = up.referredByCode?.trim().toUpperCase() || "";
+        depth += 1;
+      }
+      return null;
+    };
+
+    const earnedByLevel = new Map<number, number>();
+    let totalEarnedPaisa = 0;
+    for (const r of rewards) {
+      if (r.status === "credited") {
+        earnedByLevel.set(r.level, (earnedByLevel.get(r.level) ?? 0) + r.rewardPaisa);
+        totalEarnedPaisa += r.rewardPaisa;
+      }
+    }
+
+    const levelNodes = new Map<number, TeamNetworkMemberNode[]>();
+    let totalTeamMembers = 0;
+    let totalDepositedPaisa = 0;
+
+    for (const m of users) {
+      const depth = resolveDepthFromMe(m);
+      if (!depth || depth > settings.networkLevels.length) continue;
+      const w = wallets[m.id];
+      const depPaisa = w?.totalDepositedPaisa ?? 0;
+      const activeParrots = activeParrotCountByUser.get(m.id) ?? 0;
+      totalTeamMembers += 1;
+      totalDepositedPaisa += depPaisa;
+      const arr = levelNodes.get(depth) ?? [];
+      arr.push({
+        id: m.id,
+        name: m.name,
+        username: m.username,
+        status: m.status,
+        joinedAt: m.joinedAt,
+        level: depth,
+        depositedPaisa: depPaisa,
+        activeParrots,
+      });
+      levelNodes.set(depth, arr);
+    }
+
+    const levels: TeamLevelBreakdownDTO[] = settings.networkLevels.map((lvl, idx) => {
+      const levelNumber = idx + 1;
+      const members = levelNodes.get(levelNumber) ?? [];
+      return {
+        levelNumber,
+        level: lvl.level,
+        relationship: lvl.relationship,
+        ratePct: lvl.sampleRatePct,
+        enabled: lvl.enabled !== false,
+        memberCount: members.length,
+        activeDepositorCount: members.filter((x) => x.depositedPaisa > 0).length,
+        depositedPaisa: members.reduce((acc, x) => acc + x.depositedPaisa, 0),
+        activeParrotsCount: members.reduce((acc, x) => acc + x.activeParrots, 0),
+        earnedPaisa: earnedByLevel.get(levelNumber) ?? 0,
+        members,
+      };
+    });
+
+    const myActiveOrDoneParrot = positions.some((p) => p.userId === userId && p.status !== "cancelled");
+    const isQualifiedSponsor =
+      !settings.networkRequireActiveSponsor ||
+      (userById.get(userId)?.status === "active" &&
+        (myWallet.totalDepositedPaisa > 0 || myActiveOrDoneParrot));
+
+    return {
+      totalTeamMembers,
+      totalDepositedPaisa,
+      totalEarnedPaisa,
+      isQualifiedSponsor,
+      levels,
+    };
+  },
+
+  async activateParrotTier(input: {
+    userId: string;
+    tierId: number;
+    amountPkr: number;
+    nowMs?: number;
+  }): Promise<{ ok: true; position: ParrotPositionDTO; wallet: WalletDTO } | { ok: false; error: string }> {
+    const settings = await this.getSettings();
+    if (settings.parrotLabMode === "disabled") {
+      return { ok: false, error: "Parrot Lab activations are currently paused by the Owner." };
+    }
+
+    const tier = settings.parrotTiers.find((t) => t.id === input.tierId && t.enabled !== false);
+    if (!tier) {
+      return { ok: false, error: "Selected Parrot tier is unavailable or disabled." };
+    }
+
+    const cleanPkr = Math.round(input.amountPkr * 100) / 100;
+    if (cleanPkr < tier.minPkr || cleanPkr > tier.maxPkr) {
+      return {
+        ok: false,
+        error: `${tier.name} requires between PKR ${tier.minPkr.toLocaleString("en-PK")} and PKR ${tier.maxPkr.toLocaleString("en-PK")}.`,
+      };
+    }
+
+    const amountPaisa = Math.round(cleanPkr * 100);
+    const dailyPayoutPaisa = Math.round((amountPaisa * tier.dailySamplePct) / 100);
+    if (dailyPayoutPaisa <= 0) {
+      return { ok: false, error: "Tier daily payout calculation must be positive." };
+    }
+
+    const nowMs = input.nowMs ?? Date.now();
+    const nowDate = new Date(nowMs);
+    const nextEligibleDate = new Date(nowMs + DAY_DURATION_MS);
+    const maturesDate = new Date(nowMs + tier.days * DAY_DURATION_MS);
+    const principalAction = settings.parrotPrincipalReturn ? "return" : "consumed";
+    const payoutCurrency = settings.parrotLabMode === "reward_points" ? "reward_credit" : "wallet_pkr";
+    const settlementMode = settings.parrotSettlementMode ?? "auto_accrual";
+
+    if ((await this.mode()) === "mongodb") {
+      await this.getWallet(input.userId);
+      const session = await mongoose.startSession();
+      try {
+        let out: { ok: true; position: ParrotPositionDTO; wallet: WalletDTO } | { ok: false; error: string } = {
+          ok: false,
+          error: "Activation failed.",
+        };
+        await session.withTransaction(async () => {
+          const user = await Models.User().findById(input.userId).session(session).lean();
+          if (!user || user.status !== "active") {
+            throw new TxReject("Only active member accounts can activate Parrot tiers.");
+          }
+
+          if (settings.maxActiveParrotLiabilityPkr > 0) {
+            const agg = await Models.ParrotPosition()
+              .aggregate<{ total: number }>([
+                { $match: { status: "active" } },
+                { $group: { _id: null, total: { $sum: "$amountPaisa" } } },
+              ])
+              .session(session);
+            const activeTotal = agg[0]?.total ?? 0;
+            if (activeTotal + amountPaisa > settings.maxActiveParrotLiabilityPkr * 100) {
+              throw new TxReject("Global active Parrot exposure limit reached. Contact support.");
+            }
+          }
+
+          const currentWallet = await Models.Wallet().findById(input.userId).session(session).lean();
+          if (!currentWallet || currentWallet.balancePaisa < amountPaisa) {
+            throw new TxReject("Insufficient wallet balance. Deposit PKR funds first.");
+          }
+
+          const remainingRealDeposit = Math.max(
+            0,
+            (currentWallet.totalDepositedPaisa ?? 0) - (currentWallet.totalParrotStakedRealPaisa ?? 0)
+          );
+          if (settings.requireRealDepositForParrot && remainingRealDeposit < amountPaisa) {
+            throw new TxReject(
+              `Requires approved deposits matching this tier. Available deposit capacity: PKR ${Math.floor(remainingRealDeposit / 100).toLocaleString("en-PK")}.`
+            );
+          }
+
+          const realDepositUsedPaisa = Math.min(amountPaisa, remainingRealDeposit);
+          const wallet = await Models.Wallet().findOneAndUpdate(
+            { _id: input.userId, balancePaisa: { $gte: amountPaisa } },
+            {
+              $inc: {
+                balancePaisa: -amountPaisa,
+                ...(principalAction === "return" ? { lockedParrotPaisa: amountPaisa } : {}),
+                ...(realDepositUsedPaisa > 0 ? { totalParrotStakedRealPaisa: realDepositUsedPaisa } : {}),
+              },
+              $set: { updatedAt: nowDate },
+            },
+            { new: true, session }
+          );
+          if (!wallet) {
+            throw new TxReject("Insufficient available wallet balance.");
+          }
+
+          const posId = hexId("PP");
+          const [createdPos] = await Models.ParrotPosition().create(
+            [
+              {
+                _id: posId,
+                userId: input.userId,
+                tierId: tier.id,
+                tierName: tier.name,
+                tierColour: tier.colour,
+                parrotEmoji: tier.parrotEmoji,
+                eggEmoji: tier.eggEmoji,
+                amountPaisa,
+                realDepositUsedPaisa,
+                dailyRatePct: tier.dailySamplePct,
+                dailyPayoutPaisa,
+                totalDays: tier.days,
+                daysClaimed: 0,
+                totalCreditedPaisa: 0,
+                principalAction,
+                payoutCurrency,
+                settlementMode,
+                status: "active",
+                activatedAt: nowDate,
+                lastClaimedAt: null,
+                nextEligibleAt: nextEligibleDate,
+                maturesAt: maturesDate,
+                completedAt: null,
+              },
+            ],
+            { session }
+          );
+
+          await Models.LedgerEntry().create(
+            [
+              {
+                _id: hexId("LED"),
+                userId: input.userId,
+                kind: "parrot_stake",
+                amountPaisa: -amountPaisa,
+                balanceAfterPaisa: wallet.balancePaisa,
+                referenceId: posId,
+                idempotencyKey: `pstake:${posId}`,
+                description: `Activated ${tier.name} (${tier.days}d @ ${tier.dailySamplePct}%/day${principalAction === "return" ? " · Principal Return" : " · Package"})`,
+                createdAt: nowDate,
+              },
+            ],
+            { session }
+          );
+
+          if (settings.networkTrigger === "parrot_activation") {
+            await distributeNetworkRewardsMongo({
+              session,
+              sourceUserId: input.userId,
+              sourceHandle: user.username,
+              sourceEventType: "parrot_activate",
+              sourceRefId: posId,
+              baseAmountPaisa: amountPaisa,
+              settings,
+            });
+          }
+
+          await Models.AuditLog().create(
+            [
+              {
+                _id: hexId("L"),
+                actorName: user.name,
+                actorRole: user.role,
+                type: "tx",
+                action: "Activated Parrot tier",
+                target: posId,
+                detail: `${tier.name} · PKR ${(amountPaisa / 100).toFixed(0)}`,
+              },
+            ],
+            { session }
+          );
+
+          out = { ok: true, position: toParrotPositionDTO(createdPos!), wallet: toWalletDTO(wallet) };
+        });
+        return out;
+      } catch (err) {
+        if (err instanceof TxReject) return { ok: false, error: err.message };
+        throw err;
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    const sb = await getSandbox();
+    const user = sb.users.find((u) => u.id === input.userId);
+    if (!user || user.status !== "active") {
+      return { ok: false, error: "Only active member accounts can activate Parrot tiers." };
+    }
+    if (settings.maxActiveParrotLiabilityPkr > 0) {
+      const activeTotal = sb.parrotPositions
+        .filter((p) => p.status === "active")
+        .reduce((acc, p) => acc + p.amountPaisa, 0);
+      if (activeTotal + amountPaisa > settings.maxActiveParrotLiabilityPkr * 100) {
+        return { ok: false, error: "Global active Parrot exposure limit reached. Contact support." };
+      }
+    }
+
+    const w = await this.getWallet(input.userId);
+    if (w.balancePaisa < amountPaisa) {
+      return { ok: false, error: "Insufficient wallet balance. Deposit PKR funds first." };
+    }
+    const remainingRealDeposit = Math.max(0, w.totalDepositedPaisa - (w.totalParrotStakedRealPaisa ?? 0));
+    if (settings.requireRealDepositForParrot && remainingRealDeposit < amountPaisa) {
+      return {
+        ok: false,
+        error: `Requires approved deposits matching this tier. Available deposit capacity: PKR ${Math.floor(remainingRealDeposit / 100).toLocaleString("en-PK")}.`,
+      };
+    }
+
+    const realDepositUsedPaisa = Math.min(amountPaisa, remainingRealDeposit);
+    w.balancePaisa -= amountPaisa;
+    if (principalAction === "return") {
+      w.lockedParrotPaisa = (w.lockedParrotPaisa ?? 0) + amountPaisa;
+    }
+    if (realDepositUsedPaisa > 0) {
+      w.totalParrotStakedRealPaisa = (w.totalParrotStakedRealPaisa ?? 0) + realDepositUsedPaisa;
+    }
+    w.updatedAt = nowDate.toISOString();
+    sb.wallets.set(input.userId, w);
+
+    const posId = nextSeq(sb, "pp", "PP-");
+    const pos: ParrotPositionDTO = {
+      id: posId,
+      userId: input.userId,
+      tierId: tier.id,
+      tierName: tier.name,
+      tierColour: tier.colour,
+      parrotEmoji: tier.parrotEmoji,
+      eggEmoji: tier.eggEmoji,
+      amountPaisa,
+      realDepositUsedPaisa,
+      dailyRatePct: tier.dailySamplePct,
+      dailyPayoutPaisa,
+      totalDays: tier.days,
+      daysClaimed: 0,
+      totalCreditedPaisa: 0,
+      principalAction,
+      payoutCurrency,
+      settlementMode,
+      status: "active",
+      activatedAt: nowDate.toISOString(),
+      lastClaimedAt: null,
+      nextEligibleAt: nextEligibleDate.toISOString(),
+      maturesAt: maturesDate.toISOString(),
+      completedAt: null,
+    };
+    sb.parrotPositions.unshift(pos);
+
+    sb.ledger.unshift({
+      id: nextSeq(sb, "led", "LED-"),
+      userId: input.userId,
+      kind: "parrot_stake",
+      amountPaisa: -amountPaisa,
+      balanceAfterPaisa: w.balancePaisa,
+      referenceId: posId,
+      idempotencyKey: `pstake:${posId}`,
+      description: `Activated ${tier.name} (${tier.days}d @ ${tier.dailySamplePct}%/day${principalAction === "return" ? " · Principal Return" : " · Package"})`,
+      createdAt: nowDate.toISOString(),
+    });
+
+    if (settings.networkTrigger === "parrot_activation") {
+      await distributeNetworkRewardsSandbox({
+        sb,
+        getWalletFn: (uid) => this.getWallet(uid),
+        sourceUserId: input.userId,
+        sourceHandle: user.username,
+        sourceEventType: "parrot_activate",
+        sourceRefId: posId,
+        baseAmountPaisa: amountPaisa,
+        settings,
+      });
+    }
+
+    await this.addAudit(user.name, user.role, "tx", "Activated Parrot tier", posId, `${tier.name} · PKR ${(amountPaisa / 100).toFixed(0)}`);
+    return { ok: true, position: { ...pos }, wallet: { ...w } };
+  },
+
+  async collectParrotYield(
+    userId: string,
+    positionId: string,
+    nowMs: number = Date.now()
+  ): Promise<
+    | { ok: true; position: ParrotPositionDTO; wallet: WalletDTO; collectedDays: number; collectedPaisa: number; releasedPrincipalPaisa: number }
+    | { ok: false; error: string }
+  > {
+    const settings = await this.getSettings();
+    if (settings.parrotLabMode === "disabled") {
+      return { ok: false, error: "Parrot Lab yield collection is currently paused." };
+    }
+    const nowDate = new Date(nowMs);
+
+    if ((await this.mode()) === "mongodb") {
+      const session = await mongoose.startSession();
+      try {
+        let out:
+          | { ok: true; position: ParrotPositionDTO; wallet: WalletDTO; collectedDays: number; collectedPaisa: number; releasedPrincipalPaisa: number }
+          | { ok: false; error: string } = { ok: false, error: "Could not collect yield." };
+
+        await session.withTransaction(async () => {
+          const pos = await Models.ParrotPosition().findOne({ _id: positionId, userId }).session(session).lean();
+          if (!pos) throw new TxReject("Parrot tier position not found.");
+          if (pos.status !== "active") throw new TxReject("This Parrot cycle is already completed or cancelled.");
+
+          const accrual = computeParrotAccrualState(pos, nowMs);
+          if (accrual.claimableDays <= 0 || accrual.claimablePaisa <= 0) {
+            throw new TxReject("No daily yields ready to collect yet.");
+          }
+
+          const fromDay = pos.daysClaimed + 1;
+          const nextDaysClaimed = pos.daysClaimed + accrual.claimableDays;
+          const completedNow = nextDaysClaimed >= pos.totalDays;
+          const releasedPrincipalPaisa = completedNow && pos.principalAction === "return" ? pos.amountPaisa : 0;
+          const nextEligibleMs =
+            (pos.settlementMode ?? "auto_accrual") === "auto_accrual"
+              ? new Date(pos.activatedAt).getTime() + (nextDaysClaimed + 1) * DAY_DURATION_MS
+              : nowMs + DAY_DURATION_MS;
+
+          const updatedPos = await Models.ParrotPosition().findOneAndUpdate(
+            { _id: positionId, userId, status: "active", daysClaimed: pos.daysClaimed },
+            {
+              $set: {
+                daysClaimed: nextDaysClaimed,
+                totalCreditedPaisa: pos.totalCreditedPaisa + accrual.claimablePaisa,
+                lastClaimedAt: nowDate,
+                nextEligibleAt: new Date(nextEligibleMs),
+                ...(completedNow ? { status: "completed", completedAt: nowDate } : {}),
+              },
+            },
+            { new: true, session }
+          );
+          if (!updatedPos) {
+            throw new TxReject("Yield already collected. Refreshing state.");
+          }
+
+          const walletInc: Record<string, number> = {
+            totalParrotEarnedPaisa: accrual.claimablePaisa,
+          };
+          if (pos.payoutCurrency === "reward_credit") {
+            walletInc.rewardCreditsPaisa = accrual.claimablePaisa;
+            if (releasedPrincipalPaisa > 0) {
+              walletInc.balancePaisa = releasedPrincipalPaisa;
+              walletInc.lockedParrotPaisa = -releasedPrincipalPaisa;
+            }
+          } else {
+            walletInc.balancePaisa = accrual.claimablePaisa + releasedPrincipalPaisa;
+            if (releasedPrincipalPaisa > 0) {
+              walletInc.lockedParrotPaisa = -releasedPrincipalPaisa;
+            }
+          }
+
+          const wallet = await Models.Wallet().findByIdAndUpdate(
+            userId,
+            { $inc: walletInc, $set: { updatedAt: nowDate } },
+            { new: true, session }
+          );
+          if (!wallet) throw new TxReject("Wallet not found.");
+
+          const claimBalanceAfter =
+            pos.payoutCurrency === "reward_credit"
+              ? wallet.balancePaisa - releasedPrincipalPaisa
+              : wallet.balancePaisa - releasedPrincipalPaisa;
+          const daySpanLabel =
+            fromDay === nextDaysClaimed
+              ? `Day ${fromDay}/${pos.totalDays}`
+              : `Days ${fromDay}–${nextDaysClaimed}/${pos.totalDays}`;
+
+          await Models.LedgerEntry().create(
+            [
+              {
+                _id: hexId("LED"),
+                userId,
+                kind: "parrot_claim",
+                amountPaisa: pos.payoutCurrency === "reward_credit" ? 0 : accrual.claimablePaisa,
+                balanceAfterPaisa: Math.max(0, claimBalanceAfter),
+                referenceId: pos._id,
+                idempotencyKey: `pclaim:${pos._id}:${fromDay}-${nextDaysClaimed}`,
+                description: `Collected ${accrual.claimableDays}d yield from ${pos.tierName} (${daySpanLabel})${pos.payoutCurrency === "reward_credit" ? " [Reward Credits]" : ""}`,
+                createdAt: nowDate,
+              },
+            ],
+            { session }
+          );
+
+          if (releasedPrincipalPaisa > 0) {
+            await Models.LedgerEntry().create(
+              [
+                {
+                  _id: hexId("LED"),
+                  userId,
+                  kind: "parrot_release",
+                  amountPaisa: releasedPrincipalPaisa,
+                  balanceAfterPaisa: wallet.balancePaisa,
+                  referenceId: pos._id,
+                  idempotencyKey: `prelease:${pos._id}`,
+                  description: `Released matured principal from ${pos.tierName}`,
+                  createdAt: nowDate,
+                },
+              ],
+              { session }
+            );
+          }
+
+          out = {
+            ok: true,
+            position: toParrotPositionDTO(updatedPos),
+            wallet: toWalletDTO(wallet),
+            collectedDays: accrual.claimableDays,
+            collectedPaisa: accrual.claimablePaisa,
+            releasedPrincipalPaisa,
+          };
+        });
+        return out;
+      } catch (err) {
+        if (err instanceof TxReject) return { ok: false, error: err.message };
+        throw err;
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    const sb = await getSandbox();
+    const pos = sb.parrotPositions.find((p) => p.id === positionId && p.userId === userId);
+    if (!pos) return { ok: false, error: "Parrot tier position not found." };
+    if (pos.status !== "active") return { ok: false, error: "This Parrot cycle is already completed or cancelled." };
+
+    const accrual = computeParrotAccrualState(pos, nowMs);
+    if (accrual.claimableDays <= 0 || accrual.claimablePaisa <= 0) {
+      return { ok: false, error: "No daily yields ready to collect yet." };
+    }
+
+    const fromDay = pos.daysClaimed + 1;
+    const nextDaysClaimed = pos.daysClaimed + accrual.claimableDays;
+    const idempKey = `pclaim:${pos.id}:${fromDay}-${nextDaysClaimed}`;
+    if (sb.ledger.some((l) => l.idempotencyKey === idempKey)) {
+      return { ok: false, error: "Yield already collected." };
+    }
+
+    const completedNow = nextDaysClaimed >= pos.totalDays;
+    const releasedPrincipalPaisa = completedNow && pos.principalAction === "return" ? pos.amountPaisa : 0;
+    const nextEligibleMs =
+      pos.settlementMode === "auto_accrual"
+        ? new Date(pos.activatedAt).getTime() + (nextDaysClaimed + 1) * DAY_DURATION_MS
+        : nowMs + DAY_DURATION_MS;
+
+    pos.daysClaimed = nextDaysClaimed;
+    pos.totalCreditedPaisa += accrual.claimablePaisa;
+    pos.lastClaimedAt = nowDate.toISOString();
+    pos.nextEligibleAt = new Date(nextEligibleMs).toISOString();
+    if (completedNow) {
+      pos.status = "completed";
+      pos.completedAt = nowDate.toISOString();
+    }
+
+    const w = await this.getWallet(userId);
+    w.totalParrotEarnedPaisa = (w.totalParrotEarnedPaisa ?? 0) + accrual.claimablePaisa;
+    if (pos.payoutCurrency === "reward_credit") {
+      w.rewardCreditsPaisa = (w.rewardCreditsPaisa ?? 0) + accrual.claimablePaisa;
+      if (releasedPrincipalPaisa > 0) {
+        w.balancePaisa += releasedPrincipalPaisa;
+        w.lockedParrotPaisa = Math.max(0, (w.lockedParrotPaisa ?? 0) - releasedPrincipalPaisa);
+      }
+    } else {
+      w.balancePaisa += accrual.claimablePaisa + releasedPrincipalPaisa;
+      if (releasedPrincipalPaisa > 0) {
+        w.lockedParrotPaisa = Math.max(0, (w.lockedParrotPaisa ?? 0) - releasedPrincipalPaisa);
+      }
+    }
+    w.updatedAt = nowDate.toISOString();
+    sb.wallets.set(userId, w);
+
+    const daySpanLabel =
+      fromDay === nextDaysClaimed ? `Day ${fromDay}/${pos.totalDays}` : `Days ${fromDay}–${nextDaysClaimed}/${pos.totalDays}`;
+    sb.ledger.unshift({
+      id: nextSeq(sb, "led", "LED-"),
+      userId,
+      kind: "parrot_claim",
+      amountPaisa: pos.payoutCurrency === "reward_credit" ? 0 : accrual.claimablePaisa,
+      balanceAfterPaisa: Math.max(0, w.balancePaisa - releasedPrincipalPaisa),
+      referenceId: pos.id,
+      idempotencyKey: idempKey,
+      description: `Collected ${accrual.claimableDays}d yield from ${pos.tierName} (${daySpanLabel})${pos.payoutCurrency === "reward_credit" ? " [Reward Credits]" : ""}`,
+      createdAt: nowDate.toISOString(),
+    });
+
+    if (releasedPrincipalPaisa > 0) {
+      sb.ledger.unshift({
+        id: nextSeq(sb, "led", "LED-"),
+        userId,
+        kind: "parrot_release",
+        amountPaisa: releasedPrincipalPaisa,
+        balanceAfterPaisa: w.balancePaisa,
+        referenceId: pos.id,
+        idempotencyKey: `prelease:${pos.id}`,
+        description: `Released matured principal from ${pos.tierName}`,
+        createdAt: nowDate.toISOString(),
+      });
+    }
+
+    return {
+      ok: true,
+      position: { ...pos },
+      wallet: { ...w },
+      collectedDays: accrual.claimableDays,
+      collectedPaisa: accrual.claimablePaisa,
+      releasedPrincipalPaisa,
+    };
+  },
+
+  async collectAllParrotYields(userId: string, nowMs: number = Date.now()) {
+    const positions = await this.listParrotPositions(userId);
+    const active = positions.filter((p) => p.status === "active");
+    let collectedCount = 0;
+    let totalCollectedPaisa = 0;
+    let totalPrincipalReleasedPaisa = 0;
+    let lastError = "No yields ready to collect yet.";
+
+    for (const p of active) {
+      const res = await this.collectParrotYield(userId, p.id, nowMs);
+      if (res.ok) {
+        collectedCount += 1;
+        totalCollectedPaisa += res.collectedPaisa;
+        totalPrincipalReleasedPaisa += res.releasedPrincipalPaisa;
+      } else {
+        lastError = res.error;
+      }
+    }
+
+    if (collectedCount === 0) {
+      return { ok: false as const, error: lastError };
+    }
+    const wallet = await this.getWallet(userId);
+    return {
+      ok: true as const,
+      collectedCount,
+      totalCollectedPaisa,
+      totalPrincipalReleasedPaisa,
+      wallet,
+    };
+  },
+
+  async cancelParrotPosition(
+    positionId: string,
+    reason: string,
+    actor: { name: string; role: string }
+  ): Promise<{ ok: true; position: ParrotPositionDTO } | { ok: false; error: string }> {
+    const cleanReason = reason.trim() || "Cancelled by Owner";
+    const nowDate = new Date();
+
+    if ((await this.mode()) === "mongodb") {
+      const session = await mongoose.startSession();
+      try {
+        let out: { ok: true; position: ParrotPositionDTO } | { ok: false; error: string } = {
+          ok: false,
+          error: "Could not cancel position.",
+        };
+        await session.withTransaction(async () => {
+          const pos = await Models.ParrotPosition()
+            .findOneAndUpdate(
+              { _id: positionId, status: "active" },
+              { $set: { status: "cancelled", completedAt: nowDate } },
+              { new: true, session }
+            )
+            .lean();
+          if (!pos) throw new TxReject("Active Parrot position not found.");
+
+          if (pos.principalAction === "return" && pos.amountPaisa > 0) {
+            const w = await Models.Wallet().findByIdAndUpdate(
+              pos.userId,
+              {
+                $inc: { balancePaisa: pos.amountPaisa, lockedParrotPaisa: -pos.amountPaisa },
+                $set: { updatedAt: nowDate },
+              },
+              { new: true, session }
+            );
+            if (w) {
+              await Models.LedgerEntry().create(
+                [
+                  {
+                    _id: hexId("LED"),
+                    userId: pos.userId,
+                    kind: "parrot_release",
+                    amountPaisa: pos.amountPaisa,
+                    balanceAfterPaisa: w.balancePaisa,
+                    referenceId: pos._id,
+                    idempotencyKey: `prelease:${pos._id}`,
+                    description: `Unwound ${pos.tierName} principal (${cleanReason})`,
+                    createdAt: nowDate,
+                  },
+                ],
+                { session }
+              );
+            }
+          }
+
+          await Models.AuditLog().create(
+            [
+              {
+                _id: hexId("L"),
+                actorName: actor.name,
+                actorRole: actor.role,
+                type: "tx",
+                action: "Cancelled Parrot position",
+                target: pos._id,
+                detail: `${pos.tierName} · ${cleanReason}`,
+              },
+            ],
+            { session }
+          );
+
+          out = { ok: true, position: toParrotPositionDTO(pos) };
+        });
+        return out;
+      } catch (err) {
+        if (err instanceof TxReject) return { ok: false, error: err.message };
+        throw err;
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    const sb = await getSandbox();
+    const pos = sb.parrotPositions.find((p) => p.id === positionId && p.status === "active");
+    if (!pos) return { ok: false, error: "Active Parrot position not found." };
+    pos.status = "cancelled";
+    pos.completedAt = nowDate.toISOString();
+
+    if (pos.principalAction === "return" && pos.amountPaisa > 0) {
+      const w = await this.getWallet(pos.userId);
+      w.balancePaisa += pos.amountPaisa;
+      w.lockedParrotPaisa = Math.max(0, (w.lockedParrotPaisa ?? 0) - pos.amountPaisa);
+      w.updatedAt = nowDate.toISOString();
+      sb.wallets.set(pos.userId, w);
+      sb.ledger.unshift({
+        id: nextSeq(sb, "led", "LED-"),
+        userId: pos.userId,
+        kind: "parrot_release",
+        amountPaisa: pos.amountPaisa,
+        balanceAfterPaisa: w.balancePaisa,
+        referenceId: pos.id,
+        idempotencyKey: `prelease:${pos.id}`,
+        description: `Unwound ${pos.tierName} principal (${cleanReason})`,
+        createdAt: nowDate.toISOString(),
+      });
+    }
+
+    await this.addAudit(actor.name, actor.role, "tx", "Cancelled Parrot position", pos.id, `${pos.tierName} · ${cleanReason}`);
+    return { ok: true, position: { ...pos } };
+  },
+
+  async backfillReferralTree(actor: { name: string; role: string }): Promise<{ updatedCount: number }> {
+    let updatedCount = 0;
+    if ((await this.mode()) === "mongodb") {
+      const users = await Models.User().find().lean();
+      const byCode = new Map(users.map((u) => [u.referralCode.trim().toUpperCase(), u]));
+      for (const u of users) {
+        const refCode = u.referredByCode?.trim().toUpperCase() || "";
+        if (!refCode) continue;
+        const chain: string[] = [];
+        const seen = new Set<string>([u._id]);
+        let nextCode = refCode;
+        while (nextCode && chain.length < 10) {
+          const sp = byCode.get(nextCode);
+          if (!sp || seen.has(sp._id)) break;
+          chain.push(sp._id);
+          seen.add(sp._id);
+          nextCode = sp.referredByCode?.trim().toUpperCase() || "";
+        }
+        const directId = chain[0] ?? "";
+        const sameChain =
+          (u.referredByUserId || "") === directId &&
+          JSON.stringify(u.uplineIds ?? []) === JSON.stringify(chain);
+        if (!sameChain && chain.length > 0) {
+          await Models.User().updateOne(
+            { _id: u._id },
+            { $set: { referredByCode: refCode, referredByUserId: directId, uplineIds: chain } }
+          );
+          updatedCount += 1;
+        }
+      }
+      await this.addAudit(actor.name, actor.role, "settings", "Backfilled referral tree", "users", `${updatedCount} user(s) updated`);
+      return { updatedCount };
+    }
+
+    const sb = await getSandbox();
+    const byCode = new Map(sb.users.map((u) => [u.referralCode.toUpperCase(), u]));
+    for (const u of sb.users) {
+      const refCode = u.referredByCode?.trim().toUpperCase() || "";
+      if (!refCode) continue;
+      const chain: string[] = [];
+      const seen = new Set<string>([u.id]);
+      let nextCode = refCode;
+      while (nextCode && chain.length < 10) {
+        const sp = byCode.get(nextCode);
+        if (!sp || seen.has(sp.id)) break;
+        chain.push(sp.id);
+        seen.add(sp.id);
+        nextCode = sp.referredByCode?.trim().toUpperCase() || "";
+      }
+      if (chain.length > 0) {
+        u.referredByCode = refCode;
+        u.referredByUserId = chain[0];
+        u.uplineIds = chain;
+        updatedCount += 1;
+      }
+    }
+    await this.addAudit(actor.name, actor.role, "settings", "Backfilled referral tree", "users", `${updatedCount} user(s) updated`);
+    return { updatedCount };
+  },
+
+  async exportPlatformJson(actor: { name: string; role: string }) {
+    const [users, deposits, withdrawals, ledger, promos, giveaways, parrotPositions, networkRewards, announcements, tickets, auditLogs, settings] =
+      await Promise.all([
+        this.listUsers(),
+        this.listDeposits(),
+        this.listWithdrawals(),
+        this.listLedger(),
+        this.listPromos(),
+        this.listGiveaways(),
+        this.listParrotPositions(),
+        this.listNetworkRewards(),
+        this.listAnnouncements(false),
+        this.listTickets(),
+        this.listAuditLogs(),
+        this.getSettings(),
+      ]);
     await this.addAudit(actor.name, actor.role, "settings", "Exported platform JSON", "all", `${users.length} users`);
-    return { exportedAt: new Date().toISOString(), settings, users, deposits, withdrawals, ledger, promos, giveaways, announcements, tickets, auditLogs };
+    return {
+      exportedAt: new Date().toISOString(),
+      settings,
+      users,
+      deposits,
+      withdrawals,
+      ledger,
+      promos,
+      giveaways,
+      parrotPositions,
+      networkRewards,
+      announcements,
+      tickets,
+      auditLogs,
+    };
   },
 };
 

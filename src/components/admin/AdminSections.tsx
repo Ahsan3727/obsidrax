@@ -1873,7 +1873,7 @@ export function SettingsSection({
 }) {
   const { theme, toggleTheme } = useTheme();
   const { pushToast } = useToast();
-  const [tab, setTab] = useState<"general" | "limits" | "security" | "team" | "data">("general");
+  const [tab, setTab] = useState<"general" | "limits" | "engine" | "security" | "team" | "data">("general");
 
   const [siteName, setSiteName] = useState(settings.siteName);
   const [supportEmail, setSupportEmail] = useState(settings.supportEmail);
@@ -1885,6 +1885,27 @@ export function SettingsSection({
   const [maxDep, setMaxDep] = useState(settings.maxDepositPkr);
   const [minWd, setMinWd] = useState(settings.minWithdrawPkr);
   const [depFee, setDepFee] = useState(settings.depositFeePct);
+
+  const [parrotLabMode, setParrotLabMode] = useState<"disabled" | "reward_points" | "wallet_pkr">(
+    settings.parrotLabMode ?? "wallet_pkr"
+  );
+  const [parrotPrincipalReturn, setParrotPrincipalReturn] = useState(Boolean(settings.parrotPrincipalReturn));
+  const [parrotSettlementMode, setParrotSettlementMode] = useState<"auto_accrual" | "manual_claim">(
+    settings.parrotSettlementMode ?? "auto_accrual"
+  );
+  const [requireRealDepositForParrot, setRequireRealDepositForParrot] = useState(
+    settings.requireRealDepositForParrot !== false
+  );
+  const [networkTrigger, setNetworkTrigger] = useState<"none" | "deposit" | "parrot_activation">(
+    settings.networkTrigger ?? "deposit"
+  );
+  const [networkRequireActiveSponsor, setNetworkRequireActiveSponsor] = useState(
+    Boolean(settings.networkRequireActiveSponsor)
+  );
+  const [maxActiveParrotLiabilityPkr, setMaxActiveParrotLiabilityPkr] = useState(
+    settings.maxActiveParrotLiabilityPkr ?? 0
+  );
+  const [backfilling, setBackfilling] = useState(false);
 
   const [curPw, setCurPw] = useState("");
   const [newPw, setNewPw] = useState("");
@@ -1996,6 +2017,7 @@ export function SettingsSection({
           [
             ["general", "General"],
             ["limits", "Limits & fees"],
+            ["engine", "Parrot & Network Engine"],
             ["security", "Security & 2FA"],
             ["team", "Team & roles"],
             ["data", "Appearance & export"],
@@ -2329,6 +2351,151 @@ export function SettingsSection({
             </div>
           </section>
         </div>
+      )}
+
+      {tab === "engine" && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            savePatch(
+              {
+                parrotLabMode,
+                parrotPrincipalReturn,
+                parrotSettlementMode,
+                requireRealDepositForParrot,
+                networkTrigger,
+                networkRequireActiveSponsor,
+                maxActiveParrotLiabilityPkr: Number(maxActiveParrotLiabilityPkr) || 0,
+              },
+              "Parrot Lab & Team Network engine policy saved."
+            );
+          }}
+          className="grid grid-cols-1 gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:grid-cols-2"
+        >
+          <div className="sm:col-span-2">
+            <h2 className="text-base font-extrabold">Parrot Lab &amp; Team Network Policy (Owner Only)</h2>
+            <p className="text-xs text-[var(--gray)]">
+              Control live tier yields, principal behavior, referral commission triggers, and upline qualification rules.
+            </p>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold">Parrot Lab Payout Mode</label>
+            <select
+              value={parrotLabMode}
+              onChange={(e) => setParrotLabMode(e.target.value as "disabled" | "reward_points" | "wallet_pkr")}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-semibold"
+            >
+              <option value="wallet_pkr">Live PKR Balance (Customer Collects to Wallet)</option>
+              <option value="reward_points">Non-Withdrawable Reward Credits</option>
+              <option value="disabled">Paused / Disabled</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold">Principal Action at Maturity</label>
+            <select
+              value={parrotPrincipalReturn ? "return" : "consumed"}
+              onChange={(e) => setParrotPrincipalReturn(e.target.value === "return")}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-semibold"
+            >
+              <option value="consumed">Consumed Package (Daily Yields Only)</option>
+              <option value="return">Return Principal to Wallet After Cycle</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold">Daily Yield Accrual Rule</label>
+            <select
+              value={parrotSettlementMode}
+              onChange={(e) => setParrotSettlementMode(e.target.value as "auto_accrual" | "manual_claim")}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-semibold"
+            >
+              <option value="auto_accrual">Auto-Accrue Every 24h (Customer Collects Manually)</option>
+              <option value="manual_claim">Strict Daily Check-In (1 Day Per Click)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold">Team Network Commission Trigger</label>
+            <select
+              value={networkTrigger}
+              onChange={(e) => setNetworkTrigger(e.target.value as "none" | "deposit" | "parrot_activation")}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-semibold"
+            >
+              <option value="deposit">On Deposit Approval (When Deposit Is Approved)</option>
+              <option value="parrot_activation">On Parrot Tier Activation (When Downline Commits Funds)</option>
+              <option value="none">Paused / Referral Tracking Only</option>
+            </select>
+          </div>
+
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] p-3 text-xs font-bold">
+            <span>Require Approved Real Deposits to Activate Parrots</span>
+            <input
+              type="checkbox"
+              checked={requireRealDepositForParrot}
+              onChange={(e) => setRequireRealDepositForParrot(e.target.checked)}
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] p-3 text-xs font-bold">
+            <span>Require Uplines to Hold Active Deposit or Parrot to Earn Commissions</span>
+            <input
+              type="checkbox"
+              checked={networkRequireActiveSponsor}
+              onChange={(e) => setNetworkRequireActiveSponsor(e.target.checked)}
+            />
+          </label>
+
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-bold">
+              Global Active Parrot Cap (PKR · 0 = Uncapped)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={maxActiveParrotLiabilityPkr}
+              onChange={(e) => setMaxActiveParrotLiabilityPkr(Math.max(0, Number(e.target.value) || 0))}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold tabular-nums"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1 sm:col-span-2">
+            <button
+              type="button"
+              disabled={backfilling}
+              onClick={async () => {
+                setBackfilling(true);
+                try {
+                  const res = await fetch("/api/admin/parrot-positions", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "backfill_referrals" }),
+                  });
+                  const json = await res.json();
+                  if (res.ok) {
+                    pushToast(`Backfilled upline chains for ${json.updatedCount ?? 0} existing member(s).`);
+                    onRefresh();
+                  } else {
+                    pushToast(json.error || "Backfill failed.", "err");
+                  }
+                } finally {
+                  setBackfilling(false);
+                }
+              }}
+              className="h-10 rounded-xl border border-[var(--border)] bg-[var(--light)] px-4 text-xs font-bold"
+            >
+              {backfilling ? "Syncing Referral Tree..." : "Sync Legacy Referral Tree"}
+            </button>
+
+            <button
+              type="submit"
+              className="h-10 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-[var(--on-primary)]"
+            >
+              Save Engine Settings
+            </button>
+          </div>
+        </form>
       )}
 
       {tab === "data" && (

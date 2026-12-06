@@ -1,17 +1,66 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Calculator, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2, X } from "lucide-react";
+import {
+  Calculator,
+  CheckCircle2,
+  Coins,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Save,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useToast } from "@/components/Providers";
-import { PARROT_CONCEPTS, formatTierRange, type ParrotConcept } from "@/lib/reference";
+import { Badge } from "@/components/ui/Badge";
+import {
+  PARROT_CONCEPTS,
+  computeParrotAccrualState,
+  formatPkr,
+  formatTierRange,
+  type ParrotConcept,
+} from "@/lib/reference";
+import type { ParrotPositionDTO, WalletDTO } from "@/lib/store";
+
+export interface ParrotEngineInfo {
+  mode: "disabled" | "reward_points" | "wallet_pkr";
+  principalReturn: boolean;
+  settlementMode: "auto_accrual" | "manual_claim";
+  requireRealDeposit: boolean;
+  networkTrigger: "none" | "deposit" | "parrot_activation";
+  networkRequireActiveSponsor: boolean;
+}
+
+function formatCountdown(targetIso: string | null, nowMs: number): string {
+  if (!targetIso) return "Cycle matured";
+  const diff = new Date(targetIso).getTime() - nowMs;
+  if (diff <= 0) return "Ready now";
+  const hours = Math.floor(diff / 3_600_000);
+  const mins = Math.floor((diff % 3_600_000) / 60_000);
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    return `${days}d ${hours % 24}h`;
+  }
+  return hours > 0 ? `${hours}h ${mins}m` : `${Math.max(1, mins)}m`;
+}
 
 export function ParrotLabView({
   concepts = PARROT_CONCEPTS,
   canEdit = false,
+  wallet,
+  positions,
+  parrotEngine,
+  totalApprovedDepositsPaisa,
   onSaved,
 }: {
   concepts?: ParrotConcept[];
   canEdit?: boolean;
+  wallet?: WalletDTO;
+  positions?: ParrotPositionDTO[];
+  parrotEngine?: ParrotEngineInfo;
+  totalApprovedDepositsPaisa?: number;
   onSaved?: () => void;
 }) {
   const { pushToast } = useToast();
@@ -26,6 +75,15 @@ export function ParrotLabView({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ParrotConcept[]>(concepts);
   const [saving, setSaving] = useState(false);
+  const [activating, setActivating] = useState(false);
+  const [collectingId, setCollectingId] = useState<string>("");
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!positions || !positions.some((p) => p.status === "active")) return;
+    const t = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, [positions]);
 
   useEffect(() => {
     setDraft(concepts.map((c) => ({ ...c, enabled: c.enabled !== false })));
@@ -133,6 +191,89 @@ export function ParrotLabView({
       setSaving(false);
     }
   }
+
+  async function handleActivateTier(e: React.FormEvent) {
+    e.preventDefault();
+    if (!wallet || !selected) return;
+    setActivating(true);
+    try {
+      const res = await fetch("/api/member/parrot/activate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tierId: selected.id, amountPkr: Number(amount) }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        pushToast(json.error || "Could not activate Parrot tier.", "err");
+        return;
+      }
+      pushToast(`${selected.name} activated for ${formatPkr(json.position.amountPaisa)}!`);
+      onSaved?.();
+    } finally {
+      setActivating(false);
+    }
+  }
+
+  async function handleCollect(positionId?: string) {
+    setCollectingId(positionId || "all");
+    try {
+      const res = await fetch("/api/member/parrot/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(positionId ? { positionId } : { collectAll: true }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        pushToast(json.error || "Could not collect yields yet.", "err");
+        return;
+      }
+      const amt = json.collectedPaisa ?? json.totalCollectedPaisa ?? 0;
+      pushToast(`Collected ${formatPkr(amt)} directly into your wallet balance!`);
+      onSaved?.();
+    } finally {
+      setCollectingId("");
+    }
+  }
+
+  async function handleAdminCancelPosition(positionId: string) {
+    const reason = window.prompt("Enter cancellation reason for audit log:");
+    if (!reason || reason.trim().length < 3) return;
+    setCollectingId(positionId);
+    try {
+      const res = await fetch("/api/admin/parrot-positions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "cancel_position", positionId, reason: reason.trim() }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        pushToast(json.error || "Could not cancel position.", "err");
+        return;
+      }
+      pushToast("Parrot position cancelled.");
+      onSaved?.();
+    } finally {
+      setCollectingId("");
+    }
+  }
+
+  const isMemberView = Boolean(wallet);
+  const remainingDepositCapPaisa = wallet
+    ? Math.max(0, wallet.totalDepositedPaisa - (wallet.totalParrotStakedRealPaisa ?? 0))
+    : 0;
+  const enrichedPositions = useMemo(
+    () =>
+      (positions ?? []).map((p) => ({
+        pos: p,
+        accrual: computeParrotAccrualState(p, nowTick),
+      })),
+    [positions, nowTick]
+  );
+  const totalClaimablePaisa = enrichedPositions.reduce(
+    (acc, x) => (x.pos.status === "active" ? acc + x.accrual.claimablePaisa : acc),
+    0
+  );
+  const activePositionsCount = enrichedPositions.filter((x) => x.pos.status === "active").length;
 
   return (
     <div className="flex flex-col gap-5">
@@ -465,16 +606,25 @@ export function ParrotLabView({
       </div>
 
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-        <div className="mb-3">
-          <h2 className="flex items-center gap-2 text-base font-extrabold">
-            <Calculator className="h-4 w-4 text-[var(--primary)]" /> {selected.name} Projection Calculator
-          </h2>
-          <p className="text-xs text-[var(--gray)]">
-            Calculate estimated daily and {selected.days}-day figures for your selected tier.
-          </p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-extrabold">
+              <Calculator className="h-4 w-4 text-[var(--primary)]" /> {selected.name}{" "}
+              {isMemberView ? "Purchase & Yield Calculator" : "Projection Calculator"}
+            </h2>
+            <p className="text-xs text-[var(--gray)]">
+              Calculate daily yields and {isMemberView ? "activate this tier directly from your deposit balance." : `${selected.days}-day figures for your selected tier.`}
+            </p>
+          </div>
+          {isMemberView && wallet && (
+            <div className="rounded-xl bg-[var(--light)] px-3 py-1.5 text-right text-xs">
+              <div className="text-[10px] font-bold uppercase text-[var(--gray)]">Wallet Balance</div>
+              <div className="font-extrabold text-[var(--primary)] tabular-nums">{formatPkr(wallet.balancePaisa)}</div>
+            </div>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <form onSubmit={handleActivateTier} className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-xs font-bold">Amount (PKR)</label>
             <input
@@ -487,22 +637,252 @@ export function ParrotLabView({
             />
           </div>
           <div className="rounded-xl bg-[var(--light)] p-3">
-            <div className="text-xs text-[var(--gray)]">Daily rate ({selected.dailySamplePct}%)</div>
+            <div className="text-xs text-[var(--gray)]">Daily yield ({selected.dailySamplePct}%)</div>
             <div className="mt-1 text-lg font-extrabold tabular-nums">
               PKR {dailyEstimate.toLocaleString("en-PK")}
             </div>
           </div>
           <div className="rounded-xl bg-[var(--light)] p-3">
-            <div className="text-xs text-[var(--gray)]">{selected.days}-day cycle total</div>
+            <div className="text-xs text-[var(--gray)]">{selected.days}-day total return</div>
             <div className="mt-1 text-lg font-extrabold text-[var(--primary)] tabular-nums">
               PKR {cycleTotal.toLocaleString("en-PK")}
             </div>
           </div>
-        </div>
+
+          {isMemberView && parrotEngine && parrotEngine.mode !== "disabled" && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-3 sm:col-span-3">
+              <div className="flex flex-col gap-0.5 text-xs text-[var(--gray)]">
+                <span>
+                  Mode:{" "}
+                  <b className="text-[var(--text)]">
+                    {parrotEngine.principalReturn ? "Principal Returns at Maturity" : "Package Consumed (Yield Only)"}
+                  </b>{" "}
+                  ·{" "}
+                  <b className="text-[var(--text)]">
+                    {parrotEngine.settlementMode === "auto_accrual"
+                      ? "Auto-accrual 24h (Manual Collect to Balance)"
+                      : "Daily Check-in Claim"}
+                  </b>
+                </span>
+                {parrotEngine.requireRealDeposit && (
+                  <span>
+                    Remaining approved deposit capacity:{" "}
+                    <b className="text-[var(--ok-t)] tabular-nums">{formatPkr(remainingDepositCapPaisa)}</b>
+                  </span>
+                )}
+              </div>
+              <button
+                type="submit"
+                disabled={activating || selected.enabled === false}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-5 text-xs font-extrabold text-[var(--on-primary)] disabled:opacity-60"
+              >
+                <Sparkles className="h-4 w-4" />
+                {activating ? "Activating Tier..." : `Activate ${selected.name} (${formatPkr(amount * 100)})`}
+              </button>
+            </div>
+          )}
+        </form>
+
         <p className="mt-3 text-[11px] text-[var(--gray)]">
-          Schedule projections reflect configured tier rates; automated daily balance credits are not active.
+          {parrotEngine?.mode === "disabled"
+            ? "Parrot Lab activations are currently paused by the Owner."
+            : parrotEngine?.mode === "reward_points"
+              ? "Active mode credits non-withdrawable Reward Credits every 24h when you click Collect."
+              : "Yields accrue automatically at your tier every 24 hours; click Collect to transfer accrued PKR directly into your wallet balance."}
         </p>
       </section>
+
+      {isMemberView && (
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-extrabold">
+                <Coins className="h-4 w-4 text-[var(--primary)]" /> My Active Parrots &amp; Collected Yields
+              </h2>
+              <p className="text-xs text-[var(--gray)]">
+                {activePositionsCount} active tier{activePositionsCount === 1 ? "" : "s"} ·{" "}
+                Accrued yields convert straight into your PKR balance when you click Collect.
+              </p>
+            </div>
+            {totalClaimablePaisa > 0 && (
+              <button
+                type="button"
+                disabled={collectingId === "all"}
+                onClick={() => handleCollect()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--ok-t)] px-4 text-xs font-extrabold text-white disabled:opacity-60"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {collectingId === "all"
+                  ? "Collecting..."
+                  : `Collect All Ready (+${formatPkr(totalClaimablePaisa)})`}
+              </button>
+            )}
+          </div>
+
+          {enrichedPositions.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--border)] p-6 text-center text-xs text-[var(--gray)]">
+              You have no active Parrot tiers yet. Choose any tier above and click <b>Activate</b> using your deposit balance.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {enrichedPositions.map(({ pos, accrual }) => (
+                <div
+                  key={pos.id}
+                  style={{ borderLeftColor: pos.tierColour }}
+                  className="flex flex-col gap-3 rounded-xl border border-[var(--border)] border-l-4 bg-[var(--light)] p-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-2xl">{pos.parrotEmoji}</span>
+                      <div>
+                        <div className="text-sm font-extrabold">
+                          {pos.tierName} · {formatPkr(pos.amountPaisa)}
+                        </div>
+                        <div className="text-[11px] text-[var(--gray)]">
+                          {pos.dailyRatePct}%/day ({formatPkr(pos.dailyPayoutPaisa)}/d) ·{" "}
+                          {pos.principalAction === "return" ? "Principal Returns" : "Package Consumed"}
+                        </div>
+                      </div>
+                    </div>
+                    <Badge
+                      variant={
+                        pos.status === "completed" ? "ok" : pos.status === "cancelled" ? "bad" : "info"
+                      }
+                    >
+                      {pos.status}
+                    </Badge>
+                  </div>
+
+                  <div>
+                    <div className="mb-1 flex justify-between text-[11px] font-bold">
+                      <span>
+                        Collected {pos.daysClaimed}/{pos.totalDays}d · Accrued {accrual.daysEarned}/{pos.totalDays}d
+                      </span>
+                      <span className="text-[var(--gray)]">
+                        {pos.status === "active"
+                          ? accrual.claimableDays > 0
+                            ? `${accrual.claimableDays}d ready`
+                            : `Next yield in ${formatCountdown(accrual.nextYieldAt, nowTick)}`
+                          : pos.completedAt
+                            ? `Ended ${new Date(pos.completedAt).toLocaleDateString("en-GB")}`
+                            : ""}
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-[var(--border)]">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${accrual.progressPct}%`,
+                          backgroundColor: pos.tierColour,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5 text-xs">
+                    <div>
+                      <span className="text-[var(--gray)]">Collected so far: </span>
+                      <b className="tabular-nums">{formatPkr(pos.totalCreditedPaisa)}</b>
+                    </div>
+                    {pos.status === "active" && (
+                      <button
+                        type="button"
+                        disabled={accrual.claimablePaisa <= 0 || collectingId === pos.id}
+                        onClick={() => handleCollect(pos.id)}
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-extrabold ${
+                          accrual.claimablePaisa > 0
+                            ? "bg-[var(--ok-t)] text-white"
+                            : "border border-[var(--border)] bg-[var(--card)] text-[var(--gray)]"
+                        } disabled:opacity-60`}
+                      >
+                        {collectingId === pos.id
+                          ? "Converting..."
+                          : accrual.claimablePaisa > 0
+                            ? `Collect +${formatPkr(accrual.claimablePaisa)} → Balance`
+                            : "Wait 24h for Next Yield"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {!isMemberView && positions && (
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold">Member Parrot Positions &amp; Exposure</h2>
+              <p className="text-xs text-[var(--gray)]">
+                Live contracts across all members ({positions.length} total · {activePositionsCount} active)
+                {typeof totalApprovedDepositsPaisa === "number"
+                  ? ` · Approved Deposits Pool: ${formatPkr(totalApprovedDepositsPaisa)}`
+                  : ""}
+              </p>
+            </div>
+          </div>
+          {positions.length === 0 ? (
+            <p className="text-xs text-[var(--gray)]">No customer Parrot activations yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[var(--border)] text-[var(--gray)]">
+                  <tr>
+                    <th className="py-2 pr-3">Member</th>
+                    <th className="py-2 pr-3">Tier</th>
+                    <th className="py-2 pr-3 text-right">Amount</th>
+                    <th className="py-2 pr-3">Progress</th>
+                    <th className="py-2 pr-3 text-right">Collected</th>
+                    <th className="py-2 pr-3">Status</th>
+                    {canEdit && <th className="py-2 text-right">Action</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {enrichedPositions.slice(0, 25).map(({ pos, accrual }) => (
+                    <tr key={pos.id} className="border-b border-[var(--border)]/60">
+                      <td className="py-2 pr-3 font-bold">
+                        {pos.userName || pos.userId}{" "}
+                        {pos.userHandle && <span className="font-normal text-[var(--gray)]">{pos.userHandle}</span>}
+                      </td>
+                      <td className="py-2 pr-3">
+                        {pos.parrotEmoji} {pos.tierName} ({pos.dailyRatePct}%)
+                      </td>
+                      <td className="py-2 pr-3 text-right font-bold tabular-nums">{formatPkr(pos.amountPaisa)}</td>
+                      <td className="py-2 pr-3 tabular-nums">
+                        {pos.daysClaimed}/{pos.totalDays}d ({accrual.claimableDays}d ready)
+                      </td>
+                      <td className="py-2 pr-3 text-right font-extrabold text-[var(--ok-t)] tabular-nums">
+                        {formatPkr(pos.totalCreditedPaisa)}
+                      </td>
+                      <td className="py-2 pr-3">
+                        <Badge variant={pos.status === "completed" ? "ok" : pos.status === "cancelled" ? "bad" : "info"}>
+                          {pos.status}
+                        </Badge>
+                      </td>
+                      {canEdit && (
+                        <td className="py-2 text-right">
+                          {pos.status === "active" && (
+                            <button
+                              type="button"
+                              disabled={collectingId === pos.id}
+                              onClick={() => handleAdminCancelPosition(pos.id)}
+                              className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11px] font-bold text-[var(--bad-t)]"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

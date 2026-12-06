@@ -31,15 +31,18 @@ import { Badge } from "@/components/ui/Badge";
 import { OutcomeStack } from "@/components/ui/Charts";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useTheme, useToast } from "@/components/Providers";
-import { ParrotLabView } from "@/components/shared/ParrotLabView";
+import { ParrotLabView, type ParrotEngineInfo } from "@/components/shared/ParrotLabView";
 import { TeamNetworkView } from "@/components/shared/TeamNetworkView";
 import { formatPkr, type FAQ_ITEMS, type NetworkLevelConcept, type ParrotConcept } from "@/lib/reference";
 import type {
   AnnouncementDTO,
   DepositDTO,
   LedgerEntryDTO,
+  NetworkRewardDTO,
+  ParrotPositionDTO,
   PromoRedemptionDTO,
   SupportTicketDTO,
+  TeamNetworkSummaryDTO,
   UserDTO,
   WalletDTO,
   WithdrawalDTO,
@@ -112,6 +115,10 @@ interface MemberOverviewData {
   tickets: SupportTicketDTO[];
   parrotConcepts: ParrotConcept[];
   networkLevels: NetworkLevelConcept[];
+  parrotPositions?: ParrotPositionDTO[];
+  networkRewards?: NetworkRewardDTO[];
+  teamSummary?: TeamNetworkSummaryDTO;
+  parrotEngine?: ParrotEngineInfo;
   faq: typeof FAQ_ITEMS;
 }
 
@@ -720,11 +727,13 @@ export function MemberConsole() {
               </div>
             </section>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               {[
                 ["Available Balance", formatPkr(wallet.balancePaisa)],
                 ["Pending Hold", formatPkr(wallet.heldPaisa)],
                 ["Approved Deposits", formatPkr(wallet.totalDepositedPaisa)],
+                ["Parrot Earned", formatPkr(wallet.totalParrotEarnedPaisa ?? 0)],
+                ["Network Earned", formatPkr(wallet.totalNetworkEarnedPaisa ?? 0)],
                 ["Total Withdrawn", formatPkr(wallet.totalWithdrawnPaisa)],
               ].map(([l, v]) => (
                 <div key={l} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
@@ -816,6 +825,30 @@ export function MemberConsole() {
                 <div className="text-xs font-bold text-[var(--gray)]">Lifetime Approved Deposits</div>
                 <div className="mt-2 text-2xl font-extrabold tabular-nums">{formatPkr(wallet.totalDepositedPaisa)}</div>
                 <div className="mt-2 text-xs text-[var(--gray)]">Net of {data.settings.depositFeePct}% platform fee</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+                <div className="text-xs font-bold text-[var(--gray)]">Parrot Yields Collected</div>
+                <div className="mt-1 text-xl font-extrabold text-[var(--ok-t)] tabular-nums">
+                  {formatPkr(wallet.totalParrotEarnedPaisa ?? 0)}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+                <div className="text-xs font-bold text-[var(--gray)]">Team Network Commissions</div>
+                <div className="mt-1 text-xl font-extrabold text-[var(--primary)] tabular-nums">
+                  {formatPkr(wallet.totalNetworkEarnedPaisa ?? 0)}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+                <div className="text-xs font-bold text-[var(--gray)]">
+                  {(wallet.lockedParrotPaisa ?? 0) > 0 ? "Locked Parrot Principal" : "Approved Deposit Capacity Used"}
+                </div>
+                <div className="mt-1 text-xl font-extrabold tabular-nums">
+                  {(wallet.lockedParrotPaisa ?? 0) > 0
+                    ? formatPkr(wallet.lockedParrotPaisa ?? 0)
+                    : formatPkr(wallet.totalParrotStakedRealPaisa ?? 0)}
+                </div>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1149,6 +1182,8 @@ export function MemberConsole() {
               {[
                 ["", "All"],
                 ["deposit", "Deposits"],
+                ["parrot", "Parrot Lab"],
+                ["network", "Team Network"],
                 ["withdrawal", "Withdrawals"],
                 ["promo", "Promos"],
                 ["giveaway", "Giveaways"],
@@ -1310,12 +1345,24 @@ export function MemberConsole() {
           </div>
         )}
 
-        {tab === "parrot-lab" && <ParrotLabView concepts={data.parrotConcepts} />}
+        {tab === "parrot-lab" && (
+          <ParrotLabView
+            concepts={data.parrotConcepts}
+            wallet={data.wallet}
+            positions={data.parrotPositions}
+            parrotEngine={data.parrotEngine}
+            onSaved={load}
+          />
+        )}
         {tab === "team-network" && (
           <TeamNetworkView
             levels={data.networkLevels}
             referralCode={data.referralCode}
             referrals={data.referrals}
+            teamSummary={data.teamSummary}
+            networkRewards={data.networkRewards}
+            networkTrigger={data.parrotEngine?.networkTrigger}
+            networkRequireActiveSponsor={data.parrotEngine?.networkRequireActiveSponsor}
           />
         )}
 

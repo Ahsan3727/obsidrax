@@ -7,7 +7,7 @@ export async function GET() {
   const auth = await requireAdmin("dash");
   if (!auth.ok) return auth.res;
 
-  const [users, deposits, withdrawals, wallets, promos, giveaways, tickets, announcements, auditLogs, settings, storageMode] =
+  const [users, deposits, withdrawals, wallets, promos, giveaways, parrotPositions, networkRewards, tickets, announcements, auditLogs, settings, storageMode] =
     await Promise.all([
       Store.listUsers(),
       Store.listDeposits(),
@@ -15,6 +15,8 @@ export async function GET() {
       Store.listAllWallets(),
       Store.listPromos(),
       Store.listGiveaways(),
+      Store.listParrotPositions(),
+      Store.listNetworkRewards(),
       Store.listTickets(),
       Store.listAnnouncements(false),
       Store.listAuditLogs(),
@@ -29,6 +31,7 @@ export async function GET() {
 
   const totalDepositedPaisa = approvedDeps.reduce((acc, d) => acc + d.netPaisa, 0);
   const totalWithdrawnPaisa = approvedWds.reduce((acc, w) => acc + w.amountPaisa, 0);
+  const activeParrots = parrotPositions.filter((p) => p.status === "active");
 
   return NextResponse.json({
     storageMode,
@@ -45,6 +48,12 @@ export async function GET() {
       pendingWithdrawals: pendingWds.length,
       totalDepositedPaisa,
       totalWithdrawnPaisa,
+      activeParrotCount: activeParrots.length,
+      totalParrotStakedPaisa: activeParrots.reduce((acc, p) => acc + p.amountPaisa, 0),
+      totalParrotCreditedPaisa: parrotPositions.reduce((acc, p) => acc + p.totalCreditedPaisa, 0),
+      totalNetworkBonusPaisa: networkRewards
+        .filter((r) => r.status === "credited")
+        .reduce((acc, r) => acc + r.rewardPaisa, 0),
     },
     wallets,
     recentDeposits: deposits.slice(0, 6),
@@ -53,5 +62,7 @@ export async function GET() {
     settings,
     parrotTiers: settings.parrotTiers,
     networkLevels: settings.networkLevels,
+    parrotPositions,
+    networkRewards,
   });
 }

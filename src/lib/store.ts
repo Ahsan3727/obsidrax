@@ -10,6 +10,8 @@ import {
   NETWORK_LEVELS,
   PARROT_CONCEPTS,
   computeParrotAccrualState,
+  normalizePhoneDigits,
+  type DepositAccountConfig,
   type NetworkLevelConcept,
   type ParrotConcept,
 } from "./reference";
@@ -27,6 +29,7 @@ export interface UserDTO {
   referredByCode?: string;
   referredByUserId?: string;
   uplineIds?: string[];
+  signupBonusCreditedPaisa?: number;
   mustChangePassword?: boolean;
   totpEnabled?: boolean;
   note: string;
@@ -156,6 +159,8 @@ export interface DepositDTO {
   amountPaisa: number;
   feePaisa: number;
   netPaisa: number;
+  destinationAccountId?: string;
+  destinationAccountLabel?: string;
   promoCode?: string;
   promoId?: string;
   promoBonusPaisa?: number;
@@ -198,6 +203,7 @@ export interface LedgerEntryDTO {
     | "giveaway"
     | "giveaway_entry"
     | "giveaway_refund"
+    | "signup_bonus"
     | "parrot_stake"
     | "parrot_claim"
     | "parrot_release"
@@ -230,6 +236,9 @@ export interface PlatformSettingsDTO {
   networkTrigger: "none" | "deposit" | "parrot_activation";
   networkRequireActiveSponsor: boolean;
   maxActiveParrotLiabilityPkr: number;
+  signupBonusPkr: number;
+  signupBonusOnePerPhone: boolean;
+  depositAccounts: DepositAccountConfig[];
   parrotTiers: ParrotConcept[];
   networkLevels: NetworkLevelConcept[];
 }
@@ -316,6 +325,7 @@ export interface TeamNetworkSummaryDTO {
 interface InternalUser extends UserDTO {
   passwordHash: string;
   totpSecret?: string;
+  phoneNormalized?: string;
 }
 
 interface SandboxState {
@@ -746,6 +756,9 @@ async function createInitialSandbox(): Promise<SandboxState> {
       networkTrigger: "deposit",
       networkRequireActiveSponsor: false,
       maxActiveParrotLiabilityPkr: 0,
+      signupBonusPkr: 0,
+      signupBonusOnePerPhone: false,
+      depositAccounts: [],
       parrotTiers: PARROT_CONCEPTS.map((p) => ({ ...p })),
       networkLevels: NETWORK_LEVELS.map((l) => ({ ...l })),
     },
@@ -784,6 +797,9 @@ function defaultEngineSettings() {
     networkTrigger: "deposit" as const,
     networkRequireActiveSponsor: false,
     maxActiveParrotLiabilityPkr: 0,
+    signupBonusPkr: 0,
+    signupBonusOnePerPhone: false,
+    depositAccounts: [] as DepositAccountConfig[],
   };
 }
 
@@ -1378,9 +1394,10 @@ export const Store = {
     phone: string;
     password: string;
     referralCode?: string;
-  }): Promise<{ ok: true; user: UserDTO } | { ok: false; error: string }> {
+  }): Promise<{ ok: true; user: UserDTO; signupBonusPaisa: number } | { ok: false; error: string }> {
     const username = input.username.trim().toLowerCase();
     const email = input.email.trim().toLowerCase();
+    const phoneNormalized = normalizePhoneDigits(input.phone);
     const passwordHash = await hashPassword(input.password);
     const refCode = `OBX${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
     const cleanReferredBy = input.referralCode?.trim().toUpperCase() || undefined;
@@ -1412,53 +1429,125 @@ export const Store = {
         uplineIds = [sponsor._id, ...sponsorChain].slice(0, 10);
       }
 
-      const created = await Models.User().create({
-        _id: hexId("U"),
-        name: input.name.trim(),
-        username,
-        email,
-        phone: input.phone.trim(),
-        passwordHash,
-        role: "member",
-        status: "active",
-        referralCode: refCode,
-        referredByCode: cleanReferredBy,
-        referredByUserId,
-        uplineIds,
-        note: "",
-      });
-      await Models.Wallet().create({ _id: created._id });
-      await this.addAudit(
-        input.name.trim(),
-        "member",
-        "user",
-        "Member registered",
-        created._id,
-        cleanReferredBy ? `@${username} · ref ${cleanReferredBy}` : `@${username}`
-      );
-      return {
-        ok: true,
-        user: {
-          id: created._id,
-          name: created.name,
-          username: created.username,
-          email: created.email,
-          phone: created.phone,
-          role: created.role,
-          status: created.status,
-          referralCode: created.referralCode,
-          referredByCode: created.referredByCode,
-          referredByUserId: created.referredByUserId || undefined,
-          uplineIds: created.uplineIds ?? [],
-          note: created.note,
-          joinedAt: created.joinedAt.toISOString(),
-          lastSeenAt: created.lastSeenAt.toISOString(),
-        },
-      };
+      let awardedBonusPaisa = settings.signupBonusPkr > 0 ? Math.round(settings.signupBonusPkr * 100) : 0;
+      if (awardedBonusPaisa > 0 && settings.signupBonusOnePerPhone && phoneNormalized.length >= 10) {
+        const phoneUsed = await Models.User().exists({
+          phoneNormalized,
+          signupBonusCreditedPaisa: { $gt: 0 },
+        });
+        if (phoneUsed) awardedBonusPaisa = 0;
+      }
+
+      const userId = hexId("U");
+      const nowDate = new Date();
+      let createdUserDTO: UserDTO | null = null;
+      const session = await mongoose.startSession();
+      try {
+        await session.withTransaction(async () => {
+          const [created] = await Models.User().create(
+            [
+              {
+                _id: userId,
+                name: input.name.trim(),
+                username,
+                email,
+                phone: input.phone.trim(),
+                phoneNormalized,
+                signupBonusCreditedPaisa: awardedBonusPaisa,
+                passwordHash,
+                role: "member",
+                status: "active",
+                referralCode: refCode,
+                referredByCode: cleanReferredBy,
+                referredByUserId,
+                uplineIds,
+                note: "",
+                joinedAt: nowDate,
+                lastSeenAt: nowDate,
+              },
+            ],
+            { session }
+          );
+
+          await Models.Wallet().create(
+            [
+              {
+                _id: created._id,
+                balancePaisa: awardedBonusPaisa,
+                totalPromoCreditedPaisa: awardedBonusPaisa,
+                updatedAt: nowDate,
+              },
+            ],
+            { session }
+          );
+
+          if (awardedBonusPaisa > 0) {
+            await Models.LedgerEntry().create(
+              [
+                {
+                  _id: hexId("LED"),
+                  userId: created._id,
+                  kind: "signup_bonus",
+                  amountPaisa: awardedBonusPaisa,
+                  balanceAfterPaisa: awardedBonusPaisa,
+                  referenceId: created._id,
+                  idempotencyKey: `signup-bonus:${created._id}`,
+                  description: `Welcome signup bonus (+PKR ${Math.round(awardedBonusPaisa / 100).toLocaleString("en-PK")})`,
+                  createdAt: nowDate,
+                },
+              ],
+              { session }
+            );
+          }
+
+          await Models.AuditLog().create(
+            [
+              {
+                _id: hexId("L"),
+                actorName: input.name.trim(),
+                actorRole: "member",
+                type: "user",
+                action: "Member registered",
+                target: created._id,
+                detail: [
+                  `@${username}`,
+                  cleanReferredBy ? `ref ${cleanReferredBy}` : "",
+                  awardedBonusPaisa > 0 ? `signup bonus +PKR ${(awardedBonusPaisa / 100).toFixed(0)}` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              },
+            ],
+            { session }
+          );
+
+          createdUserDTO = {
+            id: created._id,
+            name: created.name,
+            username: created.username,
+            email: created.email,
+            phone: created.phone,
+            role: created.role,
+            status: created.status,
+            referralCode: created.referralCode,
+            referredByCode: created.referredByCode,
+            referredByUserId: created.referredByUserId || undefined,
+            uplineIds: created.uplineIds ?? [],
+            signupBonusCreditedPaisa: created.signupBonusCreditedPaisa ?? 0,
+            note: created.note,
+            joinedAt: created.joinedAt.toISOString(),
+            lastSeenAt: created.lastSeenAt.toISOString(),
+          };
+        });
+      } finally {
+        await session.endSession();
+      }
+      return { ok: true, user: createdUserDTO!, signupBonusPaisa: awardedBonusPaisa };
     }
 
     const sb = await getSandbox();
-    if (!sb.settings.allowRegistration) {
+    const settings = await this.getSettings();
+    if (!settings.allowRegistration) {
       return { ok: false, error: "New sign-ups are currently disabled." };
     }
     if (sb.users.some((u) => u.email.toLowerCase() === email || u.username.toLowerCase() === username)) {
@@ -1481,12 +1570,25 @@ export const Store = {
       sbUplineIds = [sponsor.id, ...resolveUplineChainSandbox(sb, sponsor.id)].slice(0, 10);
     }
 
+    let awardedBonusPaisa = settings.signupBonusPkr > 0 ? Math.round(settings.signupBonusPkr * 100) : 0;
+    if (awardedBonusPaisa > 0 && settings.signupBonusOnePerPhone && phoneNormalized.length >= 10) {
+      const phoneUsed = sb.users.some(
+        (u) =>
+          (u.phoneNormalized || normalizePhoneDigits(u.phone)) === phoneNormalized &&
+          (u.signupBonusCreditedPaisa ?? 0) > 0
+      );
+      if (phoneUsed) awardedBonusPaisa = 0;
+    }
+
+    const nowIso = new Date().toISOString();
     const newUser: InternalUser = {
       id: nextSeq(sb, "u", "U-"),
       name: input.name.trim(),
       username,
       email,
       phone: input.phone.trim(),
+      phoneNormalized,
+      signupBonusCreditedPaisa: awardedBonusPaisa,
       passwordHash,
       role: "member",
       status: "active",
@@ -1495,19 +1597,46 @@ export const Store = {
       referredByUserId: sbReferredByUserId || undefined,
       uplineIds: sbUplineIds,
       note: "",
-      joinedAt: new Date().toISOString(),
-      lastSeenAt: new Date().toISOString(),
+      joinedAt: nowIso,
+      lastSeenAt: nowIso,
     };
     sb.users.unshift(newUser);
+
+    const w = await this.getWallet(newUser.id);
+    if (awardedBonusPaisa > 0) {
+      w.balancePaisa += awardedBonusPaisa;
+      w.totalPromoCreditedPaisa = (w.totalPromoCreditedPaisa ?? 0) + awardedBonusPaisa;
+      w.updatedAt = nowIso;
+      sb.wallets.set(newUser.id, w);
+      sb.ledger.unshift({
+        id: nextSeq(sb, "led", "LED-"),
+        userId: newUser.id,
+        kind: "signup_bonus",
+        amountPaisa: awardedBonusPaisa,
+        balanceAfterPaisa: w.balancePaisa,
+        referenceId: newUser.id,
+        idempotencyKey: `signup-bonus:${newUser.id}`,
+        description: `Welcome signup bonus (+PKR ${Math.round(awardedBonusPaisa / 100).toLocaleString("en-PK")})`,
+        createdAt: nowIso,
+      });
+    }
+
     await this.addAudit(
       newUser.name,
       "member",
       "user",
       "Member registered",
       newUser.id,
-      cleanReferredBy ? `@${username} · ref ${cleanReferredBy}` : `@${username}`
+      [
+        `@${username}`,
+        cleanReferredBy ? `ref ${cleanReferredBy}` : "",
+        awardedBonusPaisa > 0 ? `signup bonus +PKR ${(awardedBonusPaisa / 100).toFixed(0)}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
     );
-    return { ok: true, user: stripUser(newUser) };
+    const { phoneNormalized: _pnIgnored, ...dto } = stripUser(newUser) as InternalUser;
+    return { ok: true, user: dto, signupBonusPaisa: awardedBonusPaisa };
   },
 
   async listUsers(): Promise<UserDTO[]> {
@@ -2999,10 +3128,13 @@ export const Store = {
     if ((await this.mode()) === "mongodb") {
       const doc = await Models.PlatformSetting().findById("default").lean();
       if (doc) {
-        const { _id: _ignored, parrotTiers, networkLevels, ...rest } = doc;
+        const { _id: _ignored, depositAccounts, parrotTiers, networkLevels, ...rest } = doc;
         return {
           ...engDefaults,
           ...rest,
+          depositAccounts: Array.isArray(depositAccounts)
+            ? depositAccounts.map((a) => ({ ...a, enabled: a.enabled !== false }))
+            : [],
           parrotTiers: parrotTiers?.length ? parrotTiers.map((p) => ({ ...p, enabled: p.enabled !== false })) : defaultTiers,
           networkLevels: networkLevels?.length
             ? networkLevels.map((l) => ({ ...l, enabled: l.enabled !== false }))
@@ -3014,6 +3146,9 @@ export const Store = {
     return {
       ...engDefaults,
       ...sb.settings,
+      depositAccounts: Array.isArray(sb.settings.depositAccounts)
+        ? sb.settings.depositAccounts.map((a) => ({ ...a }))
+        : [],
       parrotTiers: sb.settings.parrotTiers?.length ? sb.settings.parrotTiers.map((p) => ({ ...p })) : defaultTiers,
       networkLevels: sb.settings.networkLevels?.length
         ? sb.settings.networkLevels.map((l) => ({ ...l }))
@@ -3035,6 +3170,38 @@ export const Store = {
     const sb = await getSandbox();
     Object.assign(sb.settings, patch);
     await this.addAudit(actor.name, actor.role, "settings", "Updated platform settings", "default", Object.keys(patch).join(", "));
+    return this.getSettings();
+  },
+
+  async updateDepositConfig(
+    patch: {
+      depositAccounts?: DepositAccountConfig[];
+      minDepositPkr?: number;
+      maxDepositPkr?: number;
+      depositFeePct?: number;
+    },
+    actor: { name: string; role: string }
+  ): Promise<PlatformSettingsDTO> {
+    const details: string[] = [];
+    if (patch.depositAccounts) details.push(`${patch.depositAccounts.length} deposit account(s)`);
+    if (patch.minDepositPkr !== undefined || patch.maxDepositPkr !== undefined) {
+      details.push(`limits ${patch.minDepositPkr ?? ""}–${patch.maxDepositPkr ?? ""}`);
+    }
+    if (patch.depositFeePct !== undefined) details.push(`fee ${patch.depositFeePct}%`);
+
+    if ((await this.mode()) === "mongodb") {
+      await Models.PlatformSetting()
+        .findByIdAndUpdate("default", { $set: patch }, { new: true, upsert: true })
+        .lean();
+      await this.addAudit(actor.name, actor.role, "tx", "Updated deposit configuration", "deposit-config", details.join(" · "));
+      return this.getSettings();
+    }
+    const sb = await getSandbox();
+    if (patch.depositAccounts) sb.settings.depositAccounts = patch.depositAccounts.map((a) => ({ ...a }));
+    if (patch.minDepositPkr !== undefined) sb.settings.minDepositPkr = patch.minDepositPkr;
+    if (patch.maxDepositPkr !== undefined) sb.settings.maxDepositPkr = patch.maxDepositPkr;
+    if (patch.depositFeePct !== undefined) sb.settings.depositFeePct = patch.depositFeePct;
+    await this.addAudit(actor.name, actor.role, "tx", "Updated deposit configuration", "deposit-config", details.join(" · "));
     return this.getSettings();
   },
 
@@ -3398,6 +3565,8 @@ export const Store = {
           amountPaisa: d.amountPaisa,
           feePaisa: d.feePaisa,
           netPaisa: d.netPaisa,
+          destinationAccountId: d.destinationAccountId || "",
+          destinationAccountLabel: d.destinationAccountLabel || "",
           promoCode: d.promoCode || "",
           promoId: d.promoId || "",
           promoBonusPaisa: d.promoBonusPaisa ?? 0,
@@ -3435,6 +3604,7 @@ export const Store = {
     accountNumber: string;
     txRef: string;
     amountPkr: number;
+    destinationAccountId?: string;
     promoCode?: string;
     receiptPublicId: string;
     receiptFormat: string;
@@ -3446,6 +3616,22 @@ export const Store = {
         ok: false,
         error: `Deposit must be between PKR ${settings.minDepositPkr} and PKR ${settings.maxDepositPkr}.`,
       };
+    }
+
+    let destinationAccountId = "";
+    let destinationAccountLabel = "";
+    const activeAccounts = settings.depositAccounts.filter((a) => a.enabled);
+    if (input.destinationAccountId?.trim()) {
+      const picked = activeAccounts.find((a) => a.id === input.destinationAccountId?.trim());
+      if (!picked) {
+        return { ok: false, error: "Selected receiving deposit account is invalid or inactive." };
+      }
+      destinationAccountId = picked.id;
+      destinationAccountLabel = `${picked.bankName} · ${picked.accountTitle} (${picked.accountNumber})`;
+    } else if (activeAccounts.length > 0) {
+      const matched = activeAccounts.find((a) => a.bankName === input.bankName.trim()) ?? activeAccounts[0]!;
+      destinationAccountId = matched.id;
+      destinationAccountLabel = `${matched.bankName} · ${matched.accountTitle} (${matched.accountNumber})`;
     }
 
     const amountPaisa = Math.round(amtPkr * 100);
@@ -3487,6 +3673,8 @@ export const Store = {
         amountPaisa,
         feePaisa,
         netPaisa,
+        destinationAccountId,
+        destinationAccountLabel,
         promoCode: attachedPromoCode,
         promoId: attachedPromoId,
         promoBonusPaisa: estimatedBonusPaisa,
@@ -3524,6 +3712,8 @@ export const Store = {
       amountPaisa,
       feePaisa,
       netPaisa,
+      destinationAccountId,
+      destinationAccountLabel,
       promoCode: attachedPromoCode,
       promoId: attachedPromoId,
       promoBonusPaisa: estimatedBonusPaisa,

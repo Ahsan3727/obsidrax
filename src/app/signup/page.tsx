@@ -42,9 +42,21 @@ function SignupWizard() {
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [signupBonusPkr, setSignupBonusPkr] = useState(0);
 
   // 3D pointer tilt for wallet preview card matching HTML prototype
   const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
+
+  useEffect(() => {
+    fetch("/api/health")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((h) => {
+        if (h && typeof h.signupBonusPkr === "number" && h.signupBonusPkr > 0) {
+          setSignupBonusPkr(h.signupBonusPkr);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const clean = username.trim();
@@ -148,7 +160,11 @@ function SignupWizard() {
         password,
         redirect: false,
       });
-      pushToast("Welcome to OBSIDRAX! Account ready.");
+      pushToast(
+        data.signupBonusPaisa > 0
+          ? `Welcome to OBSIDRAX! +PKR ${Math.round(data.signupBonusPaisa / 100).toLocaleString("en-PK")} welcome signup bonus added to your wallet!`
+          : "Welcome to OBSIDRAX! Account ready."
+      );
       router.push(authRes?.ok ? "/dashboard" : "/login");
       router.refresh();
     } catch {
@@ -214,12 +230,22 @@ function SignupWizard() {
           </div>
 
           <div className="mt-6 flex items-center justify-between text-xs text-white/75">
-            <span>Referral bonus ready</span>
+            <span>
+              {signupBonusPkr > 0
+                ? `Welcome gift: +PKR ${signupBonusPkr.toLocaleString("en-PK")} signup bonus`
+                : "Referral bonus ready"}
+            </span>
             <span>{referralCode.trim() ? `Ref: ${referralCode.trim().toUpperCase()}` : "Optional invite code"}</span>
           </div>
         </aside>
 
         <section className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-7 shadow-xl">
+          {signupBonusPkr > 0 && (
+            <div className="mb-4 flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-[var(--ok-bg)] px-4 py-2.5 text-xs font-extrabold text-[var(--ok-t)]">
+              <Sparkles className="h-4 w-4 shrink-0" />
+              First-Time Signup Bonus Active: Get PKR {signupBonusPkr.toLocaleString("en-PK")} in your wallet automatically upon registration!
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <div>
               <h1 className="text-2xl font-extrabold">Create your account</h1>

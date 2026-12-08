@@ -1,5 +1,11 @@
 import mongoose, { Schema, type Model } from "mongoose";
-import { NETWORK_LEVELS, PARROT_CONCEPTS, type NetworkLevelConcept, type ParrotConcept } from "@/lib/reference";
+import {
+  NETWORK_LEVELS,
+  PARROT_CONCEPTS,
+  type DepositAccountConfig,
+  type NetworkLevelConcept,
+  type ParrotConcept,
+} from "@/lib/reference";
 
 export interface UserDoc {
   _id: string;
@@ -7,6 +13,8 @@ export interface UserDoc {
   username: string;
   email: string;
   phone: string;
+  phoneNormalized?: string;
+  signupBonusCreditedPaisa?: number;
   passwordHash: string;
   role: "owner" | "finance" | "support" | "member";
   status: "active" | "unverified" | "suspended";
@@ -29,6 +37,8 @@ const UserSchema = new Schema<UserDoc>(
     username: { type: String, required: true, unique: true, lowercase: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     phone: { type: String, default: "" },
+    phoneNormalized: { type: String, default: "", index: true },
+    signupBonusCreditedPaisa: { type: Number, default: 0, min: 0 },
     passwordHash: { type: String, required: true },
     role: { type: String, enum: ["owner", "finance", "support", "member"], default: "member" },
     status: { type: String, enum: ["active", "unverified", "suspended"], default: "active" },
@@ -287,9 +297,25 @@ export interface PlatformSettingDoc {
   networkTrigger?: "none" | "deposit" | "parrot_activation";
   networkRequireActiveSponsor?: boolean;
   maxActiveParrotLiabilityPkr?: number;
+  signupBonusPkr?: number;
+  signupBonusOnePerPhone?: boolean;
+  depositAccounts?: DepositAccountConfig[];
   parrotTiers?: ParrotConcept[];
   networkLevels?: NetworkLevelConcept[];
 }
+
+const DepositAccountSubSchema = new Schema<DepositAccountConfig>(
+  {
+    id: { type: String, required: true, trim: true },
+    bankName: { type: String, required: true, trim: true },
+    accountTitle: { type: String, required: true, trim: true },
+    accountNumber: { type: String, required: true, trim: true },
+    iban: { type: String, default: "", trim: true },
+    instructions: { type: String, default: "", trim: true },
+    enabled: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
 
 const ParrotTierSubSchema = new Schema<ParrotConcept>(
   {
@@ -353,6 +379,9 @@ const PlatformSettingSchema = new Schema<PlatformSettingDoc>(
     },
     networkRequireActiveSponsor: { type: Boolean, default: false },
     maxActiveParrotLiabilityPkr: { type: Number, default: 0, min: 0 },
+    signupBonusPkr: { type: Number, default: 0, min: 0 },
+    signupBonusOnePerPhone: { type: Boolean, default: false },
+    depositAccounts: { type: [DepositAccountSubSchema], default: () => [] },
     parrotTiers: { type: [ParrotTierSubSchema], default: () => PARROT_CONCEPTS.map((p) => ({ ...p })) },
     networkLevels: { type: [NetworkLevelSubSchema], default: () => NETWORK_LEVELS.map((l) => ({ ...l })) },
   },
@@ -404,6 +433,8 @@ export interface DepositRequestDoc {
   amountPaisa: number;
   feePaisa: number;
   netPaisa: number;
+  destinationAccountId?: string;
+  destinationAccountLabel?: string;
   promoCode?: string;
   promoId?: string;
   promoBonusPaisa?: number;
@@ -427,6 +458,8 @@ const DepositRequestSchema = new Schema<DepositRequestDoc>(
     amountPaisa: { type: Number, required: true, min: 100 },
     feePaisa: { type: Number, required: true, min: 0 },
     netPaisa: { type: Number, required: true, min: 0 },
+    destinationAccountId: { type: String, default: "" },
+    destinationAccountLabel: { type: String, default: "" },
     promoCode: { type: String, default: "", uppercase: true, trim: true },
     promoId: { type: String, default: "" },
     promoBonusPaisa: { type: Number, default: 0, min: 0 },
@@ -488,6 +521,7 @@ export interface LedgerEntryDoc {
     | "giveaway"
     | "giveaway_entry"
     | "giveaway_refund"
+    | "signup_bonus"
     | "parrot_stake"
     | "parrot_claim"
     | "parrot_release"
@@ -517,6 +551,7 @@ const LedgerEntrySchema = new Schema<LedgerEntryDoc>(
         "giveaway",
         "giveaway_entry",
         "giveaway_refund",
+        "signup_bonus",
         "parrot_stake",
         "parrot_claim",
         "parrot_release",

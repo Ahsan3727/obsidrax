@@ -217,6 +217,57 @@ export const BANK_OPTIONS = [
   "Other",
 ] as const;
 
+export interface DepositAccountConfig {
+  id: string;
+  bankName: string;
+  accountTitle: string;
+  accountNumber: string;
+  iban?: string;
+  instructions?: string;
+  enabled: boolean;
+}
+
+export const DepositAccountItemSchema = z.object({
+  id: z.string().trim().max(64).optional(),
+  bankName: z.string().trim().min(2, "Select or enter bank/wallet name").max(40),
+  accountTitle: z.string().trim().min(2, "Account holder title is required").max(80),
+  accountNumber: z.string().trim().min(4, "Account / mobile number is required").max(40),
+  iban: z.string().trim().max(40).optional().default(""),
+  instructions: z.string().trim().max(180).optional().default(""),
+  enabled: z.boolean().default(true),
+});
+
+export const DepositAccountsArraySchema = z
+  .array(DepositAccountItemSchema)
+  .max(12, "Maximum 12 receiving deposit accounts allowed");
+
+export function normalizeDepositAccounts(
+  raw: z.infer<typeof DepositAccountsArraySchema>
+): DepositAccountConfig[] {
+  const seen = new Set<string>();
+  return raw.map((acc, idx) => {
+    let id = acc.id?.trim() || `DA-${idx + 1}`;
+    while (seen.has(id)) {
+      id = `DA-${idx + 1}-${seen.size + 1}`;
+    }
+    seen.add(id);
+    return {
+      id,
+      bankName: acc.bankName.trim(),
+      accountTitle: acc.accountTitle.trim(),
+      accountNumber: acc.accountNumber.trim(),
+      iban: (acc.iban ?? "").trim(),
+      instructions: (acc.instructions ?? "").trim(),
+      enabled: acc.enabled !== false,
+    };
+  });
+}
+
+export function normalizePhoneDigits(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
 export const FAQ_ITEMS = [
   {
     q: "How do deposits and receipt verification work?",

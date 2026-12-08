@@ -821,6 +821,7 @@ export function AdminConsole({
               deposits={deposits}
               withdrawals={withdrawals}
               ledger={ledger}
+              settings={settings}
               onRefresh={loadAll}
             />
           )}

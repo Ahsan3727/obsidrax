@@ -8,8 +8,10 @@ import {
   ArrowUpRight,
   BarChart3,
   Bell,
+  Check,
   Clock,
   Cog,
+  Copy,
   CreditCard,
   Feather,
   FileText,
@@ -33,7 +35,13 @@ import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useTheme, useToast } from "@/components/Providers";
 import { ParrotLabView, type ParrotEngineInfo } from "@/components/shared/ParrotLabView";
 import { TeamNetworkView } from "@/components/shared/TeamNetworkView";
-import { formatPkr, type FAQ_ITEMS, type NetworkLevelConcept, type ParrotConcept } from "@/lib/reference";
+import {
+  formatPkr,
+  type DepositAccountConfig,
+  type FAQ_ITEMS,
+  type NetworkLevelConcept,
+  type ParrotConcept,
+} from "@/lib/reference";
 import type {
   AnnouncementDTO,
   DepositDTO,
@@ -85,7 +93,9 @@ interface MemberOverviewData {
     maxDepositPkr: number;
     minWithdrawPkr: number;
     depositFeePct: number;
+    signupBonusPkr?: number;
   };
+  depositAccounts?: DepositAccountConfig[];
   announcements: AnnouncementDTO[];
   giveaways: Array<{
     id: string;
@@ -150,6 +160,8 @@ export function MemberConsole() {
 
   // Deposit state
   const [depBank, setDepBank] = useState("HBL");
+  const [selectedDepAccId, setSelectedDepAccId] = useState("");
+  const [copiedAccId, setCopiedAccId] = useState("");
   const [depAccName, setDepAccName] = useState("");
   const [depAccNum, setDepAccNum] = useState("");
   const [depTxRef, setDepTxRef] = useState("");
@@ -200,7 +212,15 @@ export function MemberConsole() {
       if (!ovRes.ok) throw new Error("Failed to load overview");
       const json = (await ovRes.json()) as MemberOverviewData;
       setData(json);
-      if (json.banks?.length && !json.banks.includes(depBank)) {
+      if (json.depositAccounts?.length) {
+        const firstAcc = json.depositAccounts[0]!;
+        setSelectedDepAccId((prev) =>
+          json.depositAccounts?.some((a) => a.id === prev) ? prev : firstAcc.id
+        );
+        if (json.banks?.includes(firstAcc.bankName)) {
+          setDepBank((prev) => prev || firstAcc.bankName);
+        }
+      } else if (json.banks?.length && !json.banks.includes(depBank)) {
         setDepBank(json.banks[0]!);
       }
       if (profRes.ok) {
@@ -293,6 +313,7 @@ export function MemberConsole() {
           accountNumber: depAccNum,
           txRef: depTxRef,
           amountPkr,
+          ...(selectedDepAccId ? { destinationAccountId: selectedDepAccId } : {}),
           ...(depPromoCode.trim() ? { promoCode: depPromoCode.trim() } : {}),
           receiptPublicId: upJson.public_id,
           receiptFormat: upJson.format || "png",
@@ -885,6 +906,70 @@ export function MemberConsole() {
               </div>
             )}
 
+            <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-extrabold">Step 1: Send Funds to Official Receiving Account</h2>
+                  <p className="text-xs text-[var(--gray)]">
+                    Transfer <b>PKR {data.settings.minDepositPkr.toLocaleString()} – {data.settings.maxDepositPkr.toLocaleString()}</b> to one of the active accounts below, then submit your receipt below.
+                  </p>
+                </div>
+              </div>
+              {!data.depositAccounts || data.depositAccounts.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[var(--border)] p-4 text-center text-xs text-[var(--gray)]">
+                  Admin has not configured official deposit account details yet. Ask Support before transferring funds.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                  {data.depositAccounts.map((acc) => {
+                    const picked = selectedDepAccId === acc.id;
+                    return (
+                      <div
+                        key={acc.id}
+                        onClick={() => {
+                          setSelectedDepAccId(acc.id);
+                          if (data.banks.includes(acc.bankName)) {
+                            setDepBank(acc.bankName);
+                          }
+                        }}
+                        className={`flex cursor-pointer flex-col gap-2 rounded-xl border p-3.5 text-xs transition ${
+                          picked
+                            ? "border-[var(--primary)] bg-[var(--tint)] ring-1 ring-[var(--primary)]"
+                            : "border-[var(--border)] bg-[var(--light)] hover:border-[var(--primary)]/50"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge variant={picked ? "info" : "ok"}>{acc.bankName}</Badge>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigator.clipboard.writeText(acc.accountNumber).catch(() => {});
+                              setCopiedAccId(acc.id);
+                              pushToast(`Copied ${acc.bankName} account number.`);
+                              setTimeout(() => setCopiedAccId(""), 1800);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-[11px] font-bold"
+                          >
+                            {copiedAccId === acc.id ? <Check className="h-3 w-3 text-[var(--ok-t)]" /> : <Copy className="h-3 w-3" />}
+                            {copiedAccId === acc.id ? "Copied" : "Copy No"}
+                          </button>
+                        </div>
+                        <div className="text-sm font-extrabold">{acc.accountTitle}</div>
+                        <div className="font-mono text-xs font-bold text-[var(--primary)]">{acc.accountNumber}</div>
+                        {acc.iban && <div className="text-[11px] text-[var(--gray)]">IBAN: {acc.iban}</div>}
+                        {acc.instructions && (
+                          <div className="rounded-lg bg-[var(--card)]/70 p-2 text-[11px] text-[var(--gray)]">
+                            {acc.instructions}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.1fr_1fr]">
               <form
                 onSubmit={handleDepositSubmit}
@@ -1184,6 +1269,7 @@ export function MemberConsole() {
                 ["deposit", "Deposits"],
                 ["parrot", "Parrot Lab"],
                 ["network", "Team Network"],
+                ["signup_bonus", "Signup Bonus"],
                 ["withdrawal", "Withdrawals"],
                 ["promo", "Promos"],
                 ["giveaway", "Giveaways"],

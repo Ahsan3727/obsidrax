@@ -821,3 +821,131 @@ test("Team Network tracks multi-level upline chains and obeys Owner trigger and 
     );
   }
 });
+
+test("deposit config manages receiving bank accounts & min/max limits, and signup bonus credits first-time registrations", async () => {
+  const unique = `${Date.now().toString().slice(-6)}D`;
+
+  try {
+    // Configure deposit receiving accounts, min/max limits, and first-time signup bonus
+    const updatedCfg = await Store.updateDepositConfig(
+      {
+        minDepositPkr: 300,
+        maxDepositPkr: 25000,
+        depositFeePct: 1,
+        depositAccounts: [
+          {
+            id: "ACC-JC-1",
+            bankName: "JazzCash",
+            accountTitle: "OBSIDRAX Ventures",
+            accountNumber: "03001234567",
+            iban: "",
+            instructions: "Transfer exact amount and upload screenshot",
+            enabled: true,
+          },
+          {
+            id: "ACC-OFF-2",
+            bankName: "HBL",
+            accountTitle: "Disabled Vault",
+            accountNumber: "1234567890",
+            iban: "",
+            instructions: "",
+            enabled: false,
+          },
+        ],
+      },
+      { name: "Owner", role: "owner" }
+    );
+    assert.equal(updatedCfg.minDepositPkr, 300);
+    assert.equal(updatedCfg.maxDepositPkr, 25000);
+    assert.equal(updatedCfg.depositAccounts.length, 2);
+
+    await Store.updateSettings(
+      { signupBonusPkr: 150, signupBonusOnePerPhone: true },
+      { name: "Owner", role: "owner" }
+    );
+
+    // 1. First-time member signup receives 150 PKR (15,000 paisa) automatically
+    const regFirst = await Store.registerMember({
+      name: "Bonus Newbie",
+      username: `newb_${unique}`,
+      email: `newb_${unique}@example.pk`,
+      phone: "+92 300 5556677",
+      password: "MemberPass#2026!",
+    });
+    assert.ok(regFirst.ok);
+    if (!regFirst.ok) return;
+    assert.equal(regFirst.signupBonusPaisa, 15_000);
+
+    const wFirst = await Store.getWallet(regFirst.user.id);
+    assert.equal(wFirst.balancePaisa, 15_000);
+    assert.equal(wFirst.totalDepositedPaisa, 0);
+    const ledgerFirst = await Store.listLedger(regFirst.user.id);
+    assert.equal(ledgerFirst[0]?.kind, "signup_bonus");
+    assert.equal(ledgerFirst[0]?.amountPaisa, 15_000);
+
+    // 2. Second account reusing normalized phone does not double-claim signup bonus when signupBonusOnePerPhone is true
+    const regSecond = await Store.registerMember({
+      name: "Dup Phone User",
+      username: `dup_${unique}`,
+      email: `dup_${unique}@example.pk`,
+      phone: "03005556677",
+      password: "MemberPass#2026!",
+    });
+    assert.ok(regSecond.ok);
+    if (!regSecond.ok) return;
+    assert.equal(regSecond.signupBonusPaisa, 0);
+    assert.equal((await Store.getWallet(regSecond.user.id)).balancePaisa, 0);
+
+    // 3. Deposit limits enforce min 300 & max 25000, and capture active destination account snapshot
+    const tooSmall = await Store.createDepositRequest({
+      userId: regFirst.user.id,
+      bankName: "JazzCash",
+      accountName: regFirst.user.name,
+      accountNumber: "03005556677",
+      txRef: `TXSMALL${unique}`,
+      amountPkr: 200,
+      destinationAccountId: "ACC-JC-1",
+      receiptPublicId: `obsidrax/deposit_receipt/small_${unique}`,
+      receiptFormat: "png",
+    });
+    assert.equal(tooSmall.ok, false);
+
+    const inactiveAcc = await Store.createDepositRequest({
+      userId: regFirst.user.id,
+      bankName: "HBL",
+      accountName: regFirst.user.name,
+      accountNumber: "03005556677",
+      txRef: `TXOFF${unique}`,
+      amountPkr: 1000,
+      destinationAccountId: "ACC-OFF-2",
+      receiptPublicId: `obsidrax/deposit_receipt/off_${unique}`,
+      receiptFormat: "png",
+    });
+    assert.equal(inactiveAcc.ok, false);
+
+    const validDep = await Store.createDepositRequest({
+      userId: regFirst.user.id,
+      bankName: "JazzCash",
+      accountName: regFirst.user.name,
+      accountNumber: "03005556677",
+      txRef: `TXOK${unique}`,
+      amountPkr: 1000,
+      destinationAccountId: "ACC-JC-1",
+      receiptPublicId: `obsidrax/deposit_receipt/ok_${unique}`,
+      receiptFormat: "png",
+    });
+    assert.equal(validDep.ok, true);
+    if (!validDep.ok) return;
+    assert.equal(validDep.deposit.destinationAccountId, "ACC-JC-1");
+    assert.match(validDep.deposit.destinationAccountLabel || "", /JazzCash · OBSIDRAX Ventures/);
+  } finally {
+    await Store.updateDepositConfig(
+      { minDepositPkr: 100, maxDepositPkr: 500000, depositFeePct: 1, depositAccounts: [] },
+      { name: "Owner", role: "owner" }
+    );
+    await Store.updateSettings(
+      { signupBonusPkr: 0, signupBonusOnePerPhone: false },
+      { name: "Owner", role: "owner" }
+    );
+  }
+});

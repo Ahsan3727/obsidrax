@@ -23,6 +23,8 @@ const PatchSettingsSchema = z.object({
   networkTrigger: z.enum(["none", "deposit", "parrot_activation"]).optional(),
   networkRequireActiveSponsor: z.boolean().optional(),
   maxActiveParrotLiabilityPkr: z.number().int().min(0).max(1_000_000_000).optional(),
+  signupBonusPkr: z.number().min(0).max(100_000).optional(),
+  signupBonusOnePerPhone: z.boolean().optional(),
 });
 
 const InviteAdminSchema = z.object({
@@ -78,6 +80,15 @@ export async function PATCH(req: NextRequest) {
 
   const parsed = PatchSettingsSchema.safeParse(body);
   if (!parsed.success) return safeError(400, parsed.error.issues[0]?.message || "Validation failed.");
+
+  if (parsed.data.minDepositPkr !== undefined || parsed.data.maxDepositPkr !== undefined) {
+    const current = await Store.getSettings();
+    const nextMin = parsed.data.minDepositPkr ?? current.minDepositPkr;
+    const nextMax = parsed.data.maxDepositPkr ?? current.maxDepositPkr;
+    if (nextMax < nextMin) {
+      return safeError(400, "Maximum deposit must be greater than or equal to minimum deposit.");
+    }
+  }
 
   const settings = await Store.updateSettings(parsed.data, { name: auth.ctx.name, role: auth.ctx.role });
   return NextResponse.json({ settings });

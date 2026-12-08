@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Check,
   Copy,
@@ -23,7 +23,7 @@ import { Drawer, Modal } from "@/components/ui/Overlay";
 import { launchConfetti } from "@/components/ui/confetti";
 import { useTheme, useToast } from "@/components/Providers";
 import { ADMIN_ROLES, PERMISSION_MATRIX, can, type AdminRole } from "@/lib/rbac";
-import { formatPkr } from "@/lib/reference";
+import { BANK_OPTIONS, formatPkr, type DepositAccountConfig } from "@/lib/reference";
 import type {
   AnnouncementDTO,
   AuditLogDTO,
@@ -1885,6 +1885,10 @@ export function SettingsSection({
   const [maxDep, setMaxDep] = useState(settings.maxDepositPkr);
   const [minWd, setMinWd] = useState(settings.minWithdrawPkr);
   const [depFee, setDepFee] = useState(settings.depositFeePct);
+  const [signupBonusPkr, setSignupBonusPkr] = useState(settings.signupBonusPkr ?? 0);
+  const [signupBonusOnePerPhone, setSignupBonusOnePerPhone] = useState(
+    Boolean(settings.signupBonusOnePerPhone)
+  );
 
   const [parrotLabMode, setParrotLabMode] = useState<"disabled" | "reward_points" | "wallet_pkr">(
     settings.parrotLabMode ?? "wallet_pkr"
@@ -1924,11 +1928,12 @@ export function SettingsSection({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
+    const json = await res.json().catch(() => ({}));
     if (res.ok) {
       pushToast(msg);
       onRefresh();
     } else {
-      pushToast("Failed to save settings.", "err");
+      pushToast(json.error || "Failed to save settings.", "err");
     }
   }
 
@@ -2016,7 +2021,7 @@ export function SettingsSection({
         {(
           [
             ["general", "General"],
-            ["limits", "Limits & fees"],
+            ["limits", "Limits & Signup Bonus"],
             ["engine", "Parrot & Network Engine"],
             ["security", "Security & 2FA"],
             ["team", "Team & roles"],
@@ -2111,8 +2116,10 @@ export function SettingsSection({
                 maxDepositPkr: Number(maxDep),
                 minWithdrawPkr: Number(minWd),
                 depositFeePct: Number(depFee),
+                signupBonusPkr: Math.max(0, Number(signupBonusPkr) || 0),
+                signupBonusOnePerPhone,
               },
-              "Deposit & withdrawal limits saved."
+              "Limits & first-time signup bonus saved."
             );
           }}
           className="grid grid-cols-1 gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:grid-cols-2"
@@ -2121,27 +2128,30 @@ export function SettingsSection({
             <label className="mb-1 block text-xs font-bold">Minimum deposit (PKR)</label>
             <input
               type="number"
+              min={10}
               value={minDep}
               onChange={(e) => setMinDep(Number(e.target.value))}
-              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold tabular-nums"
             />
           </div>
           <div>
             <label className="mb-1 block text-xs font-bold">Maximum deposit (PKR)</label>
             <input
               type="number"
+              min={100}
               value={maxDep}
               onChange={(e) => setMaxDep(Number(e.target.value))}
-              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold tabular-nums"
             />
           </div>
           <div>
             <label className="mb-1 block text-xs font-bold">Minimum withdrawal (PKR)</label>
             <input
               type="number"
+              min={100}
               value={minWd}
               onChange={(e) => setMinWd(Number(e.target.value))}
-              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold tabular-nums"
             />
           </div>
           <div>
@@ -2149,17 +2159,48 @@ export function SettingsSection({
             <input
               type="number"
               step="0.1"
+              min={0}
+              max={10}
               value={depFee}
               onChange={(e) => setDepFee(Number(e.target.value))}
-              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold tabular-nums"
             />
           </div>
+
+          <div className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--light)] p-4 sm:col-span-2">
+            <h3 className="text-sm font-extrabold">First-Time Member Signup Bonus</h3>
+            <p className="mt-0.5 text-xs text-[var(--gray)]">
+              Automatically credit a welcome PKR amount when a new member signs up for the first time. Set 0 to disable.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-bold">Signup Bonus Amount (PKR · 0 = Disabled)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100000}
+                  value={signupBonusPkr}
+                  onChange={(e) => setSignupBonusPkr(Math.max(0, Number(e.target.value) || 0))}
+                  className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold tabular-nums"
+                />
+              </div>
+              <label className="flex items-center justify-between gap-2 self-end rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-xs font-bold">
+                <span>Limit 1 bonus per phone number</span>
+                <input
+                  type="checkbox"
+                  checked={signupBonusOnePerPhone}
+                  onChange={(e) => setSignupBonusOnePerPhone(e.target.checked)}
+                />
+              </label>
+            </div>
+          </div>
+
           <div className="sm:col-span-2">
             <button
               type="submit"
               className="h-10 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
             >
-              Save Limits
+              Save Limits &amp; Signup Bonus
             </button>
           </div>
         </form>
@@ -2610,11 +2651,13 @@ export function TransactionsSection({
   deposits,
   withdrawals,
   ledger,
+  settings,
   onRefresh,
 }: {
   deposits: DepositDTO[];
   withdrawals: WithdrawalDTO[];
   ledger: LedgerEntryDTO[];
+  settings?: PlatformSettingsDTO | null;
   onRefresh: () => void;
 }) {
   const { pushToast } = useToast();
@@ -2626,6 +2669,66 @@ export function TransactionsSection({
   const [reviewNote, setReviewNote] = useState("");
   const [payoutRef, setPayoutRef] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const [configOpen, setConfigOpen] = useState(false);
+  const [minDepCfg, setMinDepCfg] = useState<number>(settings?.minDepositPkr ?? 100);
+  const [maxDepCfg, setMaxDepCfg] = useState<number>(settings?.maxDepositPkr ?? 500000);
+  const [feeDepCfg, setFeeDepCfg] = useState<number>(settings?.depositFeePct ?? 1);
+  const [accountsDraft, setAccountsDraft] = useState<DepositAccountConfig[]>(
+    settings?.depositAccounts ?? []
+  );
+  const [savingDepConfig, setSavingDepConfig] = useState(false);
+
+  useEffect(() => {
+    if (!settings) return;
+    setMinDepCfg(settings.minDepositPkr);
+    setMaxDepCfg(settings.maxDepositPkr);
+    setFeeDepCfg(settings.depositFeePct);
+    setAccountsDraft((settings.depositAccounts ?? []).map((a) => ({ ...a })));
+  }, [settings]);
+
+  function addDepositAccount() {
+    if (accountsDraft.length >= 12) return;
+    setAccountsDraft((prev) => [
+      ...prev,
+      {
+        id: `DA-${Date.now()}-${prev.length + 1}`,
+        bankName: BANK_OPTIONS[0],
+        accountTitle: "",
+        accountNumber: "",
+        iban: "",
+        instructions: "",
+        enabled: true,
+      },
+    ]);
+  }
+
+  async function saveDepositConfig(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingDepConfig(true);
+    try {
+      const res = await fetch("/api/admin/deposit-config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          minDepositPkr: Number(minDepCfg),
+          maxDepositPkr: Number(maxDepCfg),
+          depositFeePct: Number(feeDepCfg),
+          depositAccounts: accountsDraft,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        pushToast(json.error || "Could not save deposit configuration.", "err");
+        return;
+      }
+      pushToast("Deposit receiving accounts & limits saved.");
+      setConfigOpen(false);
+      onRefresh();
+    } finally {
+      setSavingDepConfig(false);
+    }
+  }
 
   const pendDepCount = deposits.filter((d) => d.status === "pending").length;
   const pendWdCount = withdrawals.filter((w) => w.status === "pending").length;
@@ -2815,8 +2918,193 @@ export function TransactionsSection({
       </div>
 
       {tab === "dep" && (
-        <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
-          <table className="w-full text-left text-sm">
+        <div className="flex flex-col gap-4">
+          <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold">Deposit Receiving Accounts &amp; Limits</h2>
+                <p className="text-xs text-[var(--gray)]">
+                  {(settings?.depositAccounts ?? []).filter((a) => a.enabled).length} active receiving account(s) ·
+                  Min <b>PKR {(settings?.minDepositPkr ?? minDepCfg).toLocaleString()}</b> ·
+                  Max <b>PKR {(settings?.maxDepositPkr ?? maxDepCfg).toLocaleString()}</b> ·
+                  Fee <b>{settings?.depositFeePct ?? feeDepCfg}%</b>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfigOpen((v) => !v)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 text-xs font-bold text-[var(--on-primary)]"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {configOpen ? "Close Deposit Setup" : "Manage Accounts & Min/Max Limits"}
+              </button>
+            </div>
+
+            {configOpen && (
+              <form onSubmit={saveDepositConfig} className="mt-4 flex flex-col gap-4 border-t border-[var(--border)] pt-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Minimum Deposit (PKR)</label>
+                    <input
+                      required
+                      type="number"
+                      min={10}
+                      max={100000}
+                      value={minDepCfg}
+                      onChange={(e) => setMinDepCfg(Number(e.target.value))}
+                      className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-xs font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Maximum Deposit (PKR)</label>
+                    <input
+                      required
+                      type="number"
+                      min={100}
+                      max={10000000}
+                      value={maxDepCfg}
+                      onChange={(e) => setMaxDepCfg(Number(e.target.value))}
+                      className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-xs font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Deposit Fee (%)</label>
+                    <input
+                      required
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={10}
+                      value={feeDepCfg}
+                      onChange={(e) => setFeeDepCfg(Number(e.target.value))}
+                      className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-xs font-bold tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold uppercase text-[var(--gray)]">
+                    Receiving Bank / Wallet Details Shown to Customers
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addDepositAccount}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--light)] px-3 text-xs font-bold"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Deposit Account
+                  </button>
+                </div>
+
+                {accountsDraft.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[var(--border)] p-4 text-center text-xs text-[var(--gray)]">
+                    No deposit accounts added yet. Click <b>+ Add Deposit Account</b> to enter bank or mobile wallet details for customers.
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {accountsDraft.map((acc, idx) => (
+                      <div
+                        key={acc.id || idx}
+                        className="grid grid-cols-1 gap-2 rounded-xl border border-[var(--border)] bg-[var(--light)] p-3 sm:grid-cols-2 lg:grid-cols-[150px_1fr_1fr_1fr_1fr_auto]"
+                      >
+                        <select
+                          value={acc.bankName}
+                          onChange={(e) => {
+                            const next = [...accountsDraft];
+                            next[idx] = { ...acc, bankName: e.target.value };
+                            setAccountsDraft(next);
+                          }}
+                          className="h-9 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-xs font-bold"
+                        >
+                          {BANK_OPTIONS.map((b) => (
+                            <option key={b} value={b}>
+                              {b}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          required
+                          value={acc.accountTitle}
+                          onChange={(e) => {
+                            const next = [...accountsDraft];
+                            next[idx] = { ...acc, accountTitle: e.target.value };
+                            setAccountsDraft(next);
+                          }}
+                          placeholder="Account Holder Name *"
+                          className="h-9 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs font-semibold"
+                        />
+                        <input
+                          required
+                          value={acc.accountNumber}
+                          onChange={(e) => {
+                            const next = [...accountsDraft];
+                            next[idx] = { ...acc, accountNumber: e.target.value };
+                            setAccountsDraft(next);
+                          }}
+                          placeholder="Account / Mobile No *"
+                          className="h-9 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs font-bold"
+                        />
+                        <input
+                          value={acc.iban || ""}
+                          onChange={(e) => {
+                            const next = [...accountsDraft];
+                            next[idx] = { ...acc, iban: e.target.value };
+                            setAccountsDraft(next);
+                          }}
+                          placeholder="IBAN (optional)"
+                          className="h-9 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs"
+                        />
+                        <input
+                          value={acc.instructions || ""}
+                          onChange={(e) => {
+                            const next = [...accountsDraft];
+                            next[idx] = { ...acc, instructions: e.target.value };
+                            setAccountsDraft(next);
+                          }}
+                          placeholder="Instructions (optional)"
+                          className="h-9 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <label className="flex items-center gap-1 text-xs font-bold">
+                            <input
+                              type="checkbox"
+                              checked={acc.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...accountsDraft];
+                                next[idx] = { ...acc, enabled: e.target.checked };
+                                setAccountsDraft(next);
+                              }}
+                            />
+                            Active
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setAccountsDraft((prev) => prev.filter((_, i) => i !== idx))}
+                            aria-label="Remove account"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--bad-t)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingDepConfig}
+                    className="h-9 rounded-xl bg-[var(--ok-t)] px-4 text-xs font-extrabold text-white disabled:opacity-60"
+                  >
+                    {savingDepConfig ? "Saving..." : "Save Deposit Accounts & Limits"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+
+          <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+            <table className="w-full text-left text-sm">
             <thead className="bg-[var(--light)] text-xs font-extrabold uppercase text-[var(--gray)]">
               <tr>
                 <th className="px-4 py-3">Member</th>
@@ -2844,6 +3132,11 @@ export function TransactionsSection({
                   <td className="px-4 py-3 text-xs">
                     <div className="font-bold">{d.bankName}</div>
                     <div className="text-[var(--gray)]">{d.txRef}</div>
+                    {d.destinationAccountLabel && (
+                      <div className="text-[11px] text-[var(--primary)]">
+                        To: {d.destinationAccountLabel}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-xs tabular-nums">
                     <div className="font-extrabold">{formatPkr(d.netPaisa)}</div>
@@ -2884,6 +3177,7 @@ export function TransactionsSection({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -3010,6 +3304,14 @@ export function TransactionsSection({
               <dd className="text-right font-bold">
                 {activeDeposit.accountName} ({activeDeposit.accountNumber})
               </dd>
+              {activeDeposit.destinationAccountLabel && (
+                <>
+                  <dt className="text-[var(--gray)]">Sent To Account</dt>
+                  <dd className="text-right font-bold text-[var(--primary)]">
+                    {activeDeposit.destinationAccountLabel}
+                  </dd>
+                </>
+              )}
               <dt className="text-[var(--gray)]">Gross Amount</dt>
               <dd className="text-right font-bold tabular-nums">{formatPkr(activeDeposit.amountPaisa)}</dd>
               <dt className="text-[var(--gray)]">Fee</dt>

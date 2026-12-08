@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     if (!result.ok) {
       return safeError(409, result.error);
     }
-    return NextResponse.json({ user: result.user }, { status: 201 });
+    return NextResponse.json({ user: result.user, signupBonusPaisa: result.signupBonusPaisa }, { status: 201 });
   } catch {
     return safeError(500, "Could not complete registration.");
   }

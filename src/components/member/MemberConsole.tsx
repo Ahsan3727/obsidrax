@@ -24,6 +24,7 @@ import {
   Menu,
   ShieldCheck,
   Ticket,
+  Trophy,
   Upload,
   Users,
   Wallet,
@@ -35,6 +36,7 @@ import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useTheme, useToast } from "@/components/Providers";
 import { ParrotLabView, type ParrotEngineInfo } from "@/components/shared/ParrotLabView";
 import { TeamNetworkView } from "@/components/shared/TeamNetworkView";
+import { TeamRewardsView } from "@/components/shared/TeamRewardsView";
 import {
   formatPkr,
   type DepositAccountConfig,
@@ -51,6 +53,7 @@ import type {
   PromoRedemptionDTO,
   SupportTicketDTO,
   TeamNetworkSummaryDTO,
+  TeamRewardSummaryDTO,
   UserDTO,
   WalletDTO,
   WithdrawalDTO,
@@ -66,6 +69,7 @@ type MemberTab =
   | "summary"
   | "parrot-lab"
   | "team-network"
+  | "team-rewards"
   | "promo"
   | "giveaways"
   | "support"
@@ -128,6 +132,7 @@ interface MemberOverviewData {
   parrotPositions?: ParrotPositionDTO[];
   networkRewards?: NetworkRewardDTO[];
   teamSummary?: TeamNetworkSummaryDTO;
+  teamRewardSummary?: TeamRewardSummaryDTO;
   parrotEngine?: ParrotEngineInfo;
   faq: typeof FAQ_ITEMS;
 }
@@ -142,6 +147,7 @@ const MENU: Array<{ id: MemberTab; label: string; icon: React.ComponentType<{ cl
   { id: "summary", label: "Summary", icon: FileText },
   { id: "parrot-lab", label: "Parrot Lab", icon: Feather },
   { id: "team-network", label: "Team Network", icon: Users },
+  { id: "team-rewards", label: "Team Rewards", icon: Trophy },
   { id: "promo", label: "Promo Centre", icon: Ticket },
   { id: "giveaways", label: "Lucky Draw", icon: Gift },
   { id: "support", label: "Support", icon: Headphones },
@@ -1269,6 +1275,7 @@ export function MemberConsole() {
                 ["deposit", "Deposits"],
                 ["parrot", "Parrot Lab"],
                 ["network", "Team Network"],
+                ["team_reward", "Team Rewards"],
                 ["signup_bonus", "Signup Bonus"],
                 ["withdrawal", "Withdrawals"],
                 ["promo", "Promos"],
@@ -1449,6 +1456,12 @@ export function MemberConsole() {
             networkRewards={data.networkRewards}
             networkTrigger={data.parrotEngine?.networkTrigger}
             networkRequireActiveSponsor={data.parrotEngine?.networkRequireActiveSponsor}
+          />
+        )}
+        {tab === "team-rewards" && (
+          <TeamRewardsView
+            summary={data.teamRewardSummary}
+            onSaved={load}
           />
         )}
 

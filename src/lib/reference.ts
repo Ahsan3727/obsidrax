@@ -268,6 +268,65 @@ export function normalizePhoneDigits(phone: string): string {
   return digits.length >= 10 ? digits.slice(-10) : digits;
 }
 
+export interface TeamRewardMilestoneConfig {
+  id: string;
+  title: string;
+  targetTeamInvestmentPkr: number;
+  rewardPkr: number;
+  maxLevelDepth: number; // 0 = all active Team Network levels
+  colour: string;
+  icon: string;
+  enabled: boolean;
+}
+
+export const TeamRewardMilestoneItemSchema = z.object({
+  id: z.string().trim().max(64).optional(),
+  title: z.string().trim().min(2, "Milestone title is required").max(50),
+  targetTeamInvestmentPkr: z
+    .number()
+    .int()
+    .min(100, "Target team investment must be at least PKR 100")
+    .max(1_000_000_000),
+  rewardPkr: z.number().int().min(1, "Reward amount must be at least PKR 1").max(10_000_000),
+  maxLevelDepth: z.number().int().min(0).max(10).default(0),
+  colour: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Use valid 6-digit hex color")
+    .default("#16a085"),
+  icon: z.string().trim().min(1).max(8).default("🏆"),
+  enabled: z.boolean().default(true),
+});
+
+export const TeamRewardMilestonesArraySchema = z
+  .array(TeamRewardMilestoneItemSchema)
+  .max(15, "Maximum 15 team reward milestones allowed");
+
+export function normalizeTeamRewardMilestones(
+  raw: z.infer<typeof TeamRewardMilestonesArraySchema>
+): TeamRewardMilestoneConfig[] {
+  const seen = new Set<string>();
+  return [...raw]
+    .sort((a, b) => a.targetTeamInvestmentPkr - b.targetTeamInvestmentPkr)
+    .map((m, idx) => {
+      let id = m.id?.trim() || `TR-${Date.now().toString(36).toUpperCase()}-${idx + 1}`;
+      while (seen.has(id)) {
+        id = `${id}-${seen.size + 1}`;
+      }
+      seen.add(id);
+      return {
+        id,
+        title: m.title.trim(),
+        targetTeamInvestmentPkr: Math.round(m.targetTeamInvestmentPkr),
+        rewardPkr: Math.round(m.rewardPkr),
+        maxLevelDepth: Math.max(0, Math.min(10, Math.round(m.maxLevelDepth ?? 0))),
+        colour: m.colour.toLowerCase(),
+        icon: m.icon.trim() || "🏆",
+        enabled: m.enabled !== false,
+      };
+    });
+}
+
 export const FAQ_ITEMS = [
   {
     q: "How do deposits and receipt verification work?",

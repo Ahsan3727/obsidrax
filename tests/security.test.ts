@@ -949,3 +949,147 @@ test("deposit config manages receiving bank accounts & min/max limits, and signu
     );
   }
 });
+
+test("Team Rewards track cumulative team investment bars and auto-credit milestones cleanly", async () => {
+  const unique = `${Date.now().toString().slice(-6)}TR`;
+
+  try {
+    await Store.updateSettings({ depositFeePct: 0, networkTrigger: "none" }, { name: "Owner", role: "owner" });
+    await Store.updateTeamRewardsConfig(
+      {
+        teamRewardBasis: "approved_deposits",
+        teamRewardTiers: [
+          {
+            id: `TR_100K_${unique}`,
+            title: "100K Team Leader",
+            targetTeamInvestmentPkr: 100_000,
+            rewardPkr: 5_000,
+            maxLevelDepth: 0,
+            colour: "#16a085",
+            icon: "🏆",
+            enabled: true,
+          },
+        ],
+      },
+      { name: "Owner", role: "owner" }
+    );
+
+    const regLeader = await Store.registerMember({
+      name: "Team Leader",
+      username: `tr_lead_${unique}`,
+      email: `tr_lead_${unique}@example.pk`,
+      phone: "+92 300 4004001",
+      password: "MemberPass#2026!",
+    });
+    assert.ok(regLeader.ok);
+    if (!regLeader.ok) return;
+
+    const regSub1 = await Store.registerMember({
+      name: "Team Sub 1",
+      username: `tr_s1_${unique}`,
+      email: `tr_s1_${unique}@example.pk`,
+      phone: "+92 300 4004002",
+      password: "MemberPass#2026!",
+      referralCode: regLeader.user.referralCode,
+    });
+    const regSub2 = await Store.registerMember({
+      name: "Team Sub 2",
+      username: `tr_s2_${unique}`,
+      email: `tr_s2_${unique}@example.pk`,
+      phone: "+92 300 4004003",
+      password: "MemberPass#2026!",
+      referralCode: regLeader.user.referralCode,
+    });
+    assert.ok(regSub1.ok && regSub2.ok);
+    if (!regSub1.ok || !regSub2.ok) return;
+
+    // Sub 1 deposits 50,000 PKR -> Leader sees 50% filled and 50,000 PKR remaining
+    const d1 = await Store.createDepositRequest({
+      userId: regSub1.user.id,
+      bankName: "HBL",
+      accountName: regSub1.user.name,
+      accountNumber: "03004004002",
+      txRef: `TXTR1${unique}`,
+      amountPkr: 50_000,
+      receiptPublicId: `obsidrax/deposit_receipt/tr1_${unique}`,
+      receiptFormat: "png",
+    });
+    assert.equal(d1.ok, true);
+    if (!d1.ok) return;
+    await Store.reviewDeposit(d1.deposit.id, "approve", "Approved 50k", { name: "Owner", role: "owner" });
+
+    const prog50 = await Store.getTeamRewardProgress(regLeader.user.id);
+    assert.equal(prog50.totalTeamInvestmentPaisa, 5_000_000);
+    assert.equal(prog50.milestones[0]?.remainingPaisa, 5_000_000);
+    assert.equal(prog50.milestones[0]?.percent, 50);
+    assert.equal(prog50.milestones[0]?.status, "in_progress");
+    assert.equal((await Store.getWallet(regLeader.user.id)).balancePaisa, 0);
+
+    // Sub 2 deposits 50,000 PKR -> Team crosses 100,000 PKR -> Auto-credits 5,000 PKR (500,000 paisa)
+    const d2 = await Store.createDepositRequest({
+      userId: regSub2.user.id,
+      bankName: "HBL",
+      accountName: regSub2.user.name,
+      accountNumber: "03004004003",
+      txRef: `TXTR2${unique}`,
+      amountPkr: 50_000,
+      receiptPublicId: `obsidrax/deposit_receipt/tr2_${unique}`,
+      receiptFormat: "png",
+    });
+    assert.equal(d2.ok, true);
+    if (!d2.ok) return;
+    await Store.reviewDeposit(d2.deposit.id, "approve", "Approved 100k", { name: "Owner", role: "owner" });
+
+    const wAfter = await Store.getWallet(regLeader.user.id);
+    assert.equal(wAfter.balancePaisa, 500_000);
+    assert.equal(wAfter.totalTeamRewardPaisa, 500_000);
+
+    const prog100 = await Store.getTeamRewardProgress(regLeader.user.id);
+    assert.equal(prog100.milestones[0]?.status, "claimed");
+    assert.equal(prog100.milestones[0]?.remainingPaisa, 0);
+    assert.equal(prog100.milestones[0]?.percent, 100);
+
+    // Retroactive milestone claim check
+    await Store.updateTeamRewardsConfig(
+      {
+        teamRewardTiers: [
+          {
+            id: `TR_50K_${unique}`,
+            title: "50K Retro Bonus",
+            targetTeamInvestmentPkr: 50_000,
+            rewardPkr: 1_000,
+            maxLevelDepth: 0,
+            colour: "#4361ee",
+            icon: "🎯",
+            enabled: true,
+          },
+          {
+            id: `TR_100K_${unique}`,
+            title: "100K Team Leader",
+            targetTeamInvestmentPkr: 100_000,
+            rewardPkr: 5_000,
+            maxLevelDepth: 0,
+            colour: "#16a085",
+            icon: "🏆",
+            enabled: true,
+          },
+        ],
+      },
+      { name: "Owner", role: "owner" }
+    );
+
+    const claimRetro = await Store.claimTeamRewardMilestone(regLeader.user.id, `TR_50K_${unique}`);
+    assert.equal(claimRetro.ok, true);
+    assert.equal((await Store.getWallet(regLeader.user.id)).balancePaisa, 600_000);
+
+    // Double claim rejected cleanly
+    const dupClaim = await Store.claimTeamRewardMilestone(regLeader.user.id, `TR_50K_${unique}`);
+    assert.equal(dupClaim.ok, false);
+  } finally {
+    await Store.updateTeamRewardsConfig(
+      { teamRewardBasis: "approved_deposits", teamRewardTiers: [] },
+      { name: "Owner", role: "owner" }
+    );
+    await Store.updateSettings({ depositFeePct: 1, networkTrigger: "deposit" }, { name: "Owner", role: "owner" });
+  }
+});

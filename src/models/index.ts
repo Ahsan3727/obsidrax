@@ -5,6 +5,7 @@ import {
   type DepositAccountConfig,
   type NetworkLevelConcept,
   type ParrotConcept,
+  type TeamRewardMilestoneConfig,
 } from "@/lib/reference";
 
 export interface UserDoc {
@@ -300,9 +301,25 @@ export interface PlatformSettingDoc {
   signupBonusPkr?: number;
   signupBonusOnePerPhone?: boolean;
   depositAccounts?: DepositAccountConfig[];
+  teamRewardBasis?: "approved_deposits" | "parrot_activations";
+  teamRewardTiers?: TeamRewardMilestoneConfig[];
   parrotTiers?: ParrotConcept[];
   networkLevels?: NetworkLevelConcept[];
 }
+
+const TeamRewardMilestoneSubSchema = new Schema<TeamRewardMilestoneConfig>(
+  {
+    id: { type: String, required: true, trim: true },
+    title: { type: String, required: true, trim: true },
+    targetTeamInvestmentPkr: { type: Number, required: true },
+    rewardPkr: { type: Number, required: true },
+    maxLevelDepth: { type: Number, default: 0 },
+    colour: { type: String, default: "#16a085" },
+    icon: { type: String, default: "🏆" },
+    enabled: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
 
 const DepositAccountSubSchema = new Schema<DepositAccountConfig>(
   {
@@ -382,6 +399,12 @@ const PlatformSettingSchema = new Schema<PlatformSettingDoc>(
     signupBonusPkr: { type: Number, default: 0, min: 0 },
     signupBonusOnePerPhone: { type: Boolean, default: false },
     depositAccounts: { type: [DepositAccountSubSchema], default: () => [] },
+    teamRewardBasis: {
+      type: String,
+      enum: ["approved_deposits", "parrot_activations"],
+      default: "approved_deposits",
+    },
+    teamRewardTiers: { type: [TeamRewardMilestoneSubSchema], default: () => [] },
     parrotTiers: { type: [ParrotTierSubSchema], default: () => PARROT_CONCEPTS.map((p) => ({ ...p })) },
     networkLevels: { type: [NetworkLevelSubSchema], default: () => NETWORK_LEVELS.map((l) => ({ ...l })) },
   },
@@ -400,6 +423,7 @@ export interface WalletDoc {
   totalPromoCreditedPaisa?: number;
   totalParrotEarnedPaisa?: number;
   totalNetworkEarnedPaisa?: number;
+  totalTeamRewardPaisa?: number;
   totalParrotStakedRealPaisa?: number;
   updatedAt: Date;
 }
@@ -417,6 +441,7 @@ const WalletSchema = new Schema<WalletDoc>(
     totalPromoCreditedPaisa: { type: Number, default: 0, min: 0 },
     totalParrotEarnedPaisa: { type: Number, default: 0, min: 0 },
     totalNetworkEarnedPaisa: { type: Number, default: 0, min: 0 },
+    totalTeamRewardPaisa: { type: Number, default: 0, min: 0 },
     totalParrotStakedRealPaisa: { type: Number, default: 0, min: 0 },
     updatedAt: { type: Date, default: () => new Date() },
   },
@@ -527,6 +552,7 @@ export interface LedgerEntryDoc {
     | "parrot_release"
     | "network_bonus"
     | "network_clawback"
+    | "team_reward"
     | "adjustment";
   amountPaisa: number; // positive credit or negative debit/hold
   balanceAfterPaisa: number;
@@ -557,6 +583,7 @@ const LedgerEntrySchema = new Schema<LedgerEntryDoc>(
         "parrot_release",
         "network_bonus",
         "network_clawback",
+        "team_reward",
         "adjustment",
       ],
       required: true,
@@ -668,6 +695,38 @@ const NetworkRewardSchema = new Schema<NetworkRewardDoc>(
 );
 NetworkRewardSchema.index({ sourceEventType: 1, sourceRefId: 1, earnerUserId: 1, level: 1 }, { unique: true });
 
+export interface TeamRewardClaimDoc {
+  _id: string;
+  earnerUserId: string;
+  milestoneId: string;
+  milestoneTitle: string;
+  targetPaisa: number;
+  achievedInvestmentPaisa: number;
+  rewardPaisa: number;
+  basis: "approved_deposits" | "parrot_activations";
+  triggerEventId: string;
+  ledgerEntryId: string;
+  awardedAt: Date;
+}
+
+const TeamRewardClaimSchema = new Schema<TeamRewardClaimDoc>(
+  {
+    _id: { type: String, required: true },
+    earnerUserId: { type: String, required: true, index: true },
+    milestoneId: { type: String, required: true, index: true },
+    milestoneTitle: { type: String, required: true, trim: true },
+    targetPaisa: { type: Number, required: true, min: 0 },
+    achievedInvestmentPaisa: { type: Number, required: true, min: 0 },
+    rewardPaisa: { type: Number, required: true, min: 1 },
+    basis: { type: String, enum: ["approved_deposits", "parrot_activations"], required: true },
+    triggerEventId: { type: String, default: "" },
+    ledgerEntryId: { type: String, required: true },
+    awardedAt: { type: Date, default: () => new Date(), index: true },
+  },
+  { versionKey: false }
+);
+TeamRewardClaimSchema.index({ earnerUserId: 1, milestoneId: 1 }, { unique: true });
+
 function getModel<T>(name: string, schema: Schema<T>): Model<T> {
   return (mongoose.models[name] as Model<T>) || mongoose.model<T>(name, schema);
 }
@@ -683,6 +742,7 @@ export const Models = {
   Giveaway: () => getModel<GiveawayDoc>("Giveaway", GiveawaySchema),
   ParrotPosition: () => getModel<ParrotPositionDoc>("ParrotPosition", ParrotPositionSchema),
   NetworkReward: () => getModel<NetworkRewardDoc>("NetworkReward", NetworkRewardSchema),
+  TeamRewardClaim: () => getModel<TeamRewardClaimDoc>("TeamRewardClaim", TeamRewardClaimSchema),
   SupportTicket: () => getModel<SupportTicketDoc>("SupportTicket", SupportTicketSchema),
   Announcement: () => getModel<AnnouncementDoc>("Announcement", AnnouncementSchema),
   AuditLog: () => getModel<AuditLogDoc>("AuditLog", AuditLogSchema),

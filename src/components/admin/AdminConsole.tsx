@@ -17,6 +17,7 @@ import {
   Search,
   Settings,
   Ticket,
+  Trophy,
   Users,
   X,
 } from "lucide-react";
@@ -26,6 +27,7 @@ import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useToast } from "@/components/Providers";
 import { ParrotLabView } from "@/components/shared/ParrotLabView";
 import { TeamNetworkView } from "@/components/shared/TeamNetworkView";
+import { TeamRewardsView } from "@/components/shared/TeamRewardsView";
 import { can, type AdminRole, type Permission } from "@/lib/rbac";
 import {
   NETWORK_LEVELS,
@@ -33,6 +35,7 @@ import {
   formatPkr,
   type NetworkLevelConcept,
   type ParrotConcept,
+  type TeamRewardMilestoneConfig,
 } from "@/lib/reference";
 import type {
   AnnouncementDTO,
@@ -46,6 +49,7 @@ import type {
   PromoDTO,
   PromoRedemptionDTO,
   SupportTicketDTO,
+  TeamRewardClaimDTO,
   UserDTO,
   WalletDTO,
   WithdrawalDTO,
@@ -72,6 +76,7 @@ type AdminRoute =
   | "support"
   | "parrot-lab"
   | "team-network"
+  | "team-rewards"
   | "audit"
   | "settings";
 
@@ -114,6 +119,7 @@ const NAV_GROUPS: Array<{ group: string; items: NavItem[] }> = [
     items: [
       { id: "parrot-lab", label: "Parrot Lab", perm: "parrot", icon: Feather },
       { id: "team-network", label: "Team Network", perm: "network", icon: Users },
+      { id: "team-rewards", label: "Team Rewards", perm: "network", icon: Trophy },
     ],
   },
   {
@@ -155,6 +161,9 @@ export function AdminConsole({
   const [networkLevels, setNetworkLevels] = useState<NetworkLevelConcept[]>(() => [...NETWORK_LEVELS]);
   const [parrotPositions, setParrotPositions] = useState<ParrotPositionDTO[]>([]);
   const [networkRewards, setNetworkRewards] = useState<NetworkRewardDTO[]>([]);
+  const [teamRewardBasis, setTeamRewardBasis] = useState<"approved_deposits" | "parrot_activations">("approved_deposits");
+  const [teamRewardTiers, setTeamRewardTiers] = useState<TeamRewardMilestoneConfig[]>([]);
+  const [teamRewardClaims, setTeamRewardClaims] = useState<TeamRewardClaimDTO[]>([]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -167,6 +176,9 @@ export function AdminConsole({
         if (Array.isArray(ov.networkLevels)) setNetworkLevels(ov.networkLevels);
         if (Array.isArray(ov.parrotPositions)) setParrotPositions(ov.parrotPositions);
         if (Array.isArray(ov.networkRewards)) setNetworkRewards(ov.networkRewards);
+        if (ov.teamRewardBasis) setTeamRewardBasis(ov.teamRewardBasis);
+        if (Array.isArray(ov.teamRewardTiers)) setTeamRewardTiers(ov.teamRewardTiers);
+        if (Array.isArray(ov.teamRewardClaims)) setTeamRewardClaims(ov.teamRewardClaims);
         setAuditLogs(ov.recentAudit || []);
         if (ov.wallets) setWallets(ov.wallets);
         if (ov.recentDeposits) setDeposits(ov.recentDeposits);
@@ -868,6 +880,15 @@ export function AdminConsole({
               networkRewards={networkRewards}
               networkTrigger={settings?.networkTrigger}
               networkRequireActiveSponsor={settings?.networkRequireActiveSponsor}
+              canEdit={can(actor.role, "network.edit")}
+              onSaved={loadAll}
+            />
+          )}
+          {route === "team-rewards" && (
+            <TeamRewardsView
+              adminTiers={teamRewardTiers}
+              adminBasis={teamRewardBasis}
+              adminClaims={teamRewardClaims}
               canEdit={can(actor.role, "network.edit")}
               onSaved={loadAll}
             />

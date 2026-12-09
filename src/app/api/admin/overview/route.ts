@@ -7,7 +7,7 @@ export async function GET() {
   const auth = await requireAdmin("dash");
   if (!auth.ok) return auth.res;
 
-  const [users, deposits, withdrawals, wallets, promos, giveaways, parrotPositions, networkRewards, tickets, announcements, auditLogs, settings, storageMode] =
+  const [users, deposits, withdrawals, wallets, promos, giveaways, parrotPositions, networkRewards, teamRewardClaims, tickets, announcements, auditLogs, settings, storageMode] =
     await Promise.all([
       Store.listUsers(),
       Store.listDeposits(),
@@ -17,6 +17,7 @@ export async function GET() {
       Store.listGiveaways(),
       Store.listParrotPositions(),
       Store.listNetworkRewards(),
+      Store.listTeamRewardClaims(),
       Store.listTickets(),
       Store.listAnnouncements(false),
       Store.listAuditLogs(),
@@ -54,6 +55,7 @@ export async function GET() {
       totalNetworkBonusPaisa: networkRewards
         .filter((r) => r.status === "credited")
         .reduce((acc, r) => acc + r.rewardPaisa, 0),
+      totalTeamRewardPaisa: teamRewardClaims.reduce((acc, c) => acc + c.rewardPaisa, 0),
     },
     wallets,
     recentDeposits: deposits.slice(0, 6),
@@ -64,5 +66,8 @@ export async function GET() {
     networkLevels: settings.networkLevels,
     parrotPositions,
     networkRewards,
+    teamRewardBasis: settings.teamRewardBasis,
+    teamRewardTiers: settings.teamRewardTiers,
+    teamRewardClaims,
   });
 }

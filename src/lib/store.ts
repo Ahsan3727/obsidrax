@@ -14,6 +14,7 @@ import {
   type DepositAccountConfig,
   type NetworkLevelConcept,
   type ParrotConcept,
+  type TeamRewardMilestoneConfig,
 } from "./reference";
 import { Models } from "@/models";
 
@@ -143,6 +144,7 @@ export interface WalletDTO {
   totalPromoCreditedPaisa?: number;
   totalParrotEarnedPaisa?: number;
   totalNetworkEarnedPaisa?: number;
+  totalTeamRewardPaisa?: number;
   totalParrotStakedRealPaisa?: number;
   updatedAt: string;
 }
@@ -209,6 +211,7 @@ export interface LedgerEntryDTO {
     | "parrot_release"
     | "network_bonus"
     | "network_clawback"
+    | "team_reward"
     | "adjustment";
   amountPaisa: number;
   balanceAfterPaisa: number;
@@ -239,8 +242,52 @@ export interface PlatformSettingsDTO {
   signupBonusPkr: number;
   signupBonusOnePerPhone: boolean;
   depositAccounts: DepositAccountConfig[];
+  teamRewardBasis: "approved_deposits" | "parrot_activations";
+  teamRewardTiers: TeamRewardMilestoneConfig[];
   parrotTiers: ParrotConcept[];
   networkLevels: NetworkLevelConcept[];
+}
+
+export interface TeamRewardClaimDTO {
+  id: string;
+  earnerUserId: string;
+  earnerName?: string;
+  earnerHandle?: string;
+  milestoneId: string;
+  milestoneTitle: string;
+  targetPaisa: number;
+  achievedInvestmentPaisa: number;
+  rewardPaisa: number;
+  basis: "approved_deposits" | "parrot_activations";
+  triggerEventId: string;
+  ledgerEntryId: string;
+  awardedAt: string;
+}
+
+export interface TeamRewardProgressItem extends TeamRewardMilestoneConfig {
+  targetPaisa: number;
+  rewardPaisa: number;
+  currentPaisa: number;
+  remainingPaisa: number;
+  percent: number;
+  status: "claimed" | "claimable" | "in_progress";
+  awardedAt: string | null;
+}
+
+export interface TeamRewardSummaryDTO {
+  basis: "approved_deposits" | "parrot_activations";
+  totalTeamInvestmentPaisa: number;
+  totalTeamRewardEarnedPaisa: number;
+  nextMilestone: TeamRewardProgressItem | null;
+  milestones: TeamRewardProgressItem[];
+  claims: TeamRewardClaimDTO[];
+  topContributors: Array<{
+    id: string;
+    name: string;
+    username: string;
+    level: number;
+    investmentPaisa: number;
+  }>;
 }
 
 export interface ParrotPositionDTO {
@@ -362,6 +409,7 @@ interface SandboxState {
   announcements: AnnouncementDTO[];
   parrotPositions: ParrotPositionDTO[];
   networkRewards: Array<Omit<NetworkRewardDTO, "sourceName" | "sourceHandle">>;
+  teamRewardClaims: Array<Omit<TeamRewardClaimDTO, "earnerName" | "earnerHandle">>;
   auditLogs: AuditLogDTO[];
   settings: PlatformSettingsDTO;
   seq: Record<string, number>;
@@ -736,6 +784,7 @@ async function createInitialSandbox(): Promise<SandboxState> {
     announcements,
     parrotPositions: [],
     networkRewards: [],
+    teamRewardClaims: [],
     auditLogs,
     settings: {
       siteName: "OBSIDRAX",
@@ -759,10 +808,12 @@ async function createInitialSandbox(): Promise<SandboxState> {
       signupBonusPkr: 0,
       signupBonusOnePerPhone: false,
       depositAccounts: [],
+      teamRewardBasis: "approved_deposits",
+      teamRewardTiers: [],
       parrotTiers: PARROT_CONCEPTS.map((p) => ({ ...p })),
       networkLevels: NETWORK_LEVELS.map((l) => ({ ...l })),
     },
-    seq: { u: 1025, a: 3, p: 3, g: 2, t: 3004, n: 2, l: 2, r: 0, d: 1010, w: 2000, led: 20, pp: 0, nr: 0 },
+    seq: { u: 1025, a: 3, p: 3, g: 2, t: 3004, n: 2, l: 2, r: 0, d: 1010, w: 2000, led: 20, pp: 0, nr: 0, trc: 0 },
   };
 }
 
@@ -800,6 +851,8 @@ function defaultEngineSettings() {
     signupBonusPkr: 0,
     signupBonusOnePerPhone: false,
     depositAccounts: [] as DepositAccountConfig[],
+    teamRewardBasis: "approved_deposits" as const,
+    teamRewardTiers: [] as TeamRewardMilestoneConfig[],
   };
 }
 
@@ -816,6 +869,7 @@ function toWalletDTO(doc: {
   totalPromoCreditedPaisa?: number;
   totalParrotEarnedPaisa?: number;
   totalNetworkEarnedPaisa?: number;
+  totalTeamRewardPaisa?: number;
   totalParrotStakedRealPaisa?: number;
   updatedAt: Date | string;
 }): WalletDTO {
@@ -831,6 +885,7 @@ function toWalletDTO(doc: {
     totalPromoCreditedPaisa: doc.totalPromoCreditedPaisa ?? 0,
     totalParrotEarnedPaisa: doc.totalParrotEarnedPaisa ?? 0,
     totalNetworkEarnedPaisa: doc.totalNetworkEarnedPaisa ?? 0,
+    totalTeamRewardPaisa: doc.totalTeamRewardPaisa ?? 0,
     totalParrotStakedRealPaisa: doc.totalParrotStakedRealPaisa ?? 0,
     updatedAt: doc.updatedAt instanceof Date ? doc.updatedAt.toISOString() : doc.updatedAt,
   };
@@ -1247,6 +1302,369 @@ async function distributeNetworkRewardsSandbox(params: {
       skipReason: "",
       ledgerEntryId: ledId,
       createdAt: nowIso,
+    });
+  }
+}
+
+async function computeTeamInvestmentMongo(params: {
+  earnerId: string;
+  basis: "approved_deposits" | "parrot_activations";
+  maxDepthCap: number;
+  session?: mongoose.ClientSession;
+}): Promise<{
+  byDepthPaisa: Map<number, number>;
+  contributors: Array<{ id: string; name: string; username: string; level: number; investmentPaisa: number }>;
+}> {
+  const { earnerId, basis, maxDepthCap, session } = params;
+  const opt = session ? { session } : {};
+  const allUsers = await Models.User().find({}, { _id: 1, name: 1, username: 1, referralCode: 1, referredByCode: 1, uplineIds: 1 }, opt).lean();
+  const codeToUser = new Map(allUsers.map((u) => [u.referralCode.trim().toUpperCase(), u]));
+
+  const depthOfMember = new Map<string, number>();
+  const downlineMembers: Array<{ id: string; name: string; username: string; level: number }> = [];
+
+  for (const m of allUsers) {
+    if (m._id === earnerId) continue;
+    let depth: number | null = null;
+    if (m.uplineIds && m.uplineIds.length > 0) {
+      const idx = m.uplineIds.indexOf(earnerId);
+      if (idx >= 0) depth = idx + 1;
+    } else if (m.referredByCode) {
+      const seen = new Set<string>([m._id]);
+      let curCode = m.referredByCode.trim().toUpperCase();
+      let step = 1;
+      while (curCode && step <= 10) {
+        const up = codeToUser.get(curCode);
+        if (!up || seen.has(up._id)) break;
+        if (up._id === earnerId) {
+          depth = step;
+          break;
+        }
+        seen.add(up._id);
+        curCode = up.referredByCode?.trim().toUpperCase() || "";
+        step += 1;
+      }
+    }
+    if (depth && depth >= 1 && depth <= maxDepthCap) {
+      depthOfMember.set(m._id, depth);
+      downlineMembers.push({ id: m._id, name: m.name, username: m.username, level: depth });
+    }
+  }
+
+  const byDepthPaisa = new Map<number, number>();
+  if (downlineMembers.length === 0) {
+    return { byDepthPaisa, contributors: [] };
+  }
+
+  const downlineIds = downlineMembers.map((d) => d.id);
+  const invByUserId = new Map<string, number>();
+  if (basis === "parrot_activations") {
+    const posDocs = await Models.ParrotPosition()
+      .find({ userId: { $in: downlineIds }, status: { $ne: "cancelled" } }, { userId: 1, amountPaisa: 1 }, opt)
+      .lean();
+    for (const p of posDocs) {
+      invByUserId.set(p.userId, (invByUserId.get(p.userId) ?? 0) + (p.amountPaisa ?? 0));
+    }
+  } else {
+    const wallets = await Models.Wallet()
+      .find({ _id: { $in: downlineIds } }, { _id: 1, totalDepositedPaisa: 1 }, opt)
+      .lean();
+    for (const w of wallets) {
+      invByUserId.set(w._id, w.totalDepositedPaisa ?? 0);
+    }
+  }
+
+  const contributors = downlineMembers
+    .map((m) => {
+      const inv = invByUserId.get(m.id) ?? 0;
+      if (inv > 0) {
+        byDepthPaisa.set(m.level, (byDepthPaisa.get(m.level) ?? 0) + inv);
+      }
+      return { ...m, investmentPaisa: inv };
+    })
+    .filter((c) => c.investmentPaisa > 0)
+    .sort((a, b) => b.investmentPaisa - a.investmentPaisa);
+
+  return { byDepthPaisa, contributors };
+}
+
+function sumByLevelLimit(byDepthPaisa: Map<number, number>, maxLevelDepth: number, networkLevelsCount: number): number {
+  const cap = maxLevelDepth > 0 ? Math.min(maxLevelDepth, networkLevelsCount) : networkLevelsCount;
+  let total = 0;
+  for (const [depth, amt] of byDepthPaisa.entries()) {
+    if (depth <= cap) total += amt;
+  }
+  return total;
+}
+
+async function evaluateEarnerMilestonesMongo(params: {
+  session: mongoose.ClientSession;
+  earnerId: string;
+  triggerEventId: string;
+  settings: PlatformSettingsDTO;
+  onlyMilestoneId?: string;
+}): Promise<number> {
+  const { session, earnerId, triggerEventId, settings, onlyMilestoneId } = params;
+  const activeMilestones = settings.teamRewardTiers.filter(
+    (m) => m.enabled !== false && (!onlyMilestoneId || m.id === onlyMilestoneId)
+  );
+  if (activeMilestones.length === 0) return 0;
+
+  const earner = await Models.User().findById(earnerId).session(session).lean();
+  if (!earner || earner.status !== "active") return 0;
+
+  const maxLevelsCount = Math.max(1, settings.networkLevels.length);
+  const { byDepthPaisa } = await computeTeamInvestmentMongo({
+    earnerId,
+    basis: settings.teamRewardBasis,
+    maxDepthCap: maxLevelsCount,
+    session,
+  });
+
+  const existingClaims = await Models.TeamRewardClaim()
+    .find({ earnerUserId: earnerId }, { milestoneId: 1 })
+    .session(session)
+    .lean();
+  const claimedSet = new Set(existingClaims.map((c) => c.milestoneId));
+
+  let awardedCount = 0;
+  const nowDate = new Date();
+  for (const m of activeMilestones) {
+    if (claimedSet.has(m.id)) continue;
+    const targetPaisa = Math.round(m.targetTeamInvestmentPkr * 100);
+    const rewardPaisa = Math.round(m.rewardPkr * 100);
+    if (targetPaisa <= 0 || rewardPaisa <= 0) continue;
+
+    const achievedPaisa = sumByLevelLimit(byDepthPaisa, m.maxLevelDepth, maxLevelsCount);
+    if (achievedPaisa < targetPaisa) continue;
+
+    const updatedWallet = await Models.Wallet().findByIdAndUpdate(
+      earnerId,
+      {
+        $inc: { balancePaisa: rewardPaisa, totalTeamRewardPaisa: rewardPaisa },
+        $set: { updatedAt: nowDate },
+        $setOnInsert: {
+          heldPaisa: 0,
+          lockedParrotPaisa: 0,
+          rewardCreditsPaisa: 0,
+          totalDepositedPaisa: 0,
+          totalWithdrawnPaisa: 0,
+          totalWonPaisa: 0,
+          totalPromoCreditedPaisa: 0,
+          totalParrotEarnedPaisa: 0,
+          totalNetworkEarnedPaisa: 0,
+          totalParrotStakedRealPaisa: 0,
+        },
+      },
+      { upsert: true, new: true, session }
+    );
+
+    const ledId = hexId("LED");
+    await Models.LedgerEntry().create(
+      [
+        {
+          _id: ledId,
+          userId: earnerId,
+          kind: "team_reward",
+          amountPaisa: rewardPaisa,
+          balanceAfterPaisa: updatedWallet!.balancePaisa,
+          referenceId: m.id,
+          idempotencyKey: `treward:${earnerId}:${m.id}`,
+          description: `Team milestone reward: ${m.title} (Reached PKR ${m.targetTeamInvestmentPkr.toLocaleString("en-PK")})`,
+          createdAt: nowDate,
+        },
+      ],
+      { session }
+    );
+
+    await Models.TeamRewardClaim().create(
+      [
+        {
+          _id: hexId("TRC"),
+          earnerUserId: earnerId,
+          milestoneId: m.id,
+          milestoneTitle: m.title,
+          targetPaisa,
+          achievedInvestmentPaisa: achievedPaisa,
+          rewardPaisa,
+          basis: settings.teamRewardBasis,
+          triggerEventId,
+          ledgerEntryId: ledId,
+          awardedAt: nowDate,
+        },
+      ],
+      { session }
+    );
+
+    claimedSet.add(m.id);
+    awardedCount += 1;
+  }
+
+  return awardedCount;
+}
+
+async function evaluateUplineTeamRewardsMongo(params: {
+  session: mongoose.ClientSession;
+  sourceUserId: string;
+  basisEvent: "approved_deposits" | "parrot_activations";
+  triggerEventId: string;
+  settings: PlatformSettingsDTO;
+}) {
+  const { session, sourceUserId, basisEvent, triggerEventId, settings } = params;
+  if (settings.teamRewardBasis !== basisEvent) return;
+  if (!settings.teamRewardTiers.some((m) => m.enabled !== false)) return;
+
+  const uplines = await resolveUplineChainMongo(sourceUserId, session);
+  for (const earnerId of uplines) {
+    await evaluateEarnerMilestonesMongo({ session, earnerId, triggerEventId, settings });
+  }
+}
+
+function computeTeamInvestmentSandbox(
+  sb: SandboxState,
+  earnerId: string,
+  basis: "approved_deposits" | "parrot_activations",
+  maxDepthCap: number
+): {
+  byDepthPaisa: Map<number, number>;
+  contributors: Array<{ id: string; name: string; username: string; level: number; investmentPaisa: number }>;
+} {
+  const codeToUser = new Map(sb.users.map((u) => [u.referralCode.trim().toUpperCase(), u]));
+  const byDepthPaisa = new Map<number, number>();
+  const contributors: Array<{ id: string; name: string; username: string; level: number; investmentPaisa: number }> = [];
+
+  for (const m of sb.users) {
+    if (m.id === earnerId) continue;
+    let depth: number | null = null;
+    if (m.uplineIds && m.uplineIds.length > 0) {
+      const idx = m.uplineIds.indexOf(earnerId);
+      if (idx >= 0) depth = idx + 1;
+    } else if (m.referredByCode) {
+      const seen = new Set<string>([m.id]);
+      let curCode = m.referredByCode.trim().toUpperCase();
+      let step = 1;
+      while (curCode && step <= 10) {
+        const up = codeToUser.get(curCode);
+        if (!up || seen.has(up.id)) break;
+        if (up.id === earnerId) {
+          depth = step;
+          break;
+        }
+        seen.add(up.id);
+        curCode = up.referredByCode?.trim().toUpperCase() || "";
+        step += 1;
+      }
+    }
+    if (!depth || depth < 1 || depth > maxDepthCap) continue;
+
+    const inv =
+      basis === "parrot_activations"
+        ? sb.parrotPositions
+            .filter((p) => p.userId === m.id && p.status !== "cancelled")
+            .reduce((acc, p) => acc + p.amountPaisa, 0)
+        : sb.wallets.get(m.id)?.totalDepositedPaisa ?? 0;
+
+    if (inv > 0) {
+      byDepthPaisa.set(depth, (byDepthPaisa.get(depth) ?? 0) + inv);
+      contributors.push({ id: m.id, name: m.name, username: m.username, level: depth, investmentPaisa: inv });
+    }
+  }
+
+  contributors.sort((a, b) => b.investmentPaisa - a.investmentPaisa);
+  return { byDepthPaisa, contributors };
+}
+
+async function evaluateEarnerMilestonesSandbox(params: {
+  sb: SandboxState;
+  getWalletFn: (userId: string) => Promise<WalletDTO>;
+  earnerId: string;
+  triggerEventId: string;
+  settings: PlatformSettingsDTO;
+  onlyMilestoneId?: string;
+}): Promise<number> {
+  const { sb, getWalletFn, earnerId, triggerEventId, settings, onlyMilestoneId } = params;
+  const activeMilestones = settings.teamRewardTiers.filter(
+    (m) => m.enabled !== false && (!onlyMilestoneId || m.id === onlyMilestoneId)
+  );
+  if (activeMilestones.length === 0) return 0;
+
+  const earner = sb.users.find((u) => u.id === earnerId);
+  if (!earner || earner.status !== "active") return 0;
+
+  const maxLevelsCount = Math.max(1, settings.networkLevels.length);
+  const { byDepthPaisa } = computeTeamInvestmentSandbox(sb, earnerId, settings.teamRewardBasis, maxLevelsCount);
+
+  let awardedCount = 0;
+  const nowIso = new Date().toISOString();
+  for (const m of activeMilestones) {
+    if (sb.teamRewardClaims.some((c) => c.earnerUserId === earnerId && c.milestoneId === m.id)) continue;
+    const idemp = `treward:${earnerId}:${m.id}`;
+    if (sb.ledger.some((l) => l.idempotencyKey === idemp)) continue;
+
+    const targetPaisa = Math.round(m.targetTeamInvestmentPkr * 100);
+    const rewardPaisa = Math.round(m.rewardPkr * 100);
+    if (targetPaisa <= 0 || rewardPaisa <= 0) continue;
+
+    const achievedPaisa = sumByLevelLimit(byDepthPaisa, m.maxLevelDepth, maxLevelsCount);
+    if (achievedPaisa < targetPaisa) continue;
+
+    const ew = await getWalletFn(earnerId);
+    ew.balancePaisa += rewardPaisa;
+    ew.totalTeamRewardPaisa = (ew.totalTeamRewardPaisa ?? 0) + rewardPaisa;
+    ew.updatedAt = nowIso;
+    sb.wallets.set(earnerId, ew);
+
+    const ledId = nextSeq(sb, "led", "LED-");
+    sb.ledger.unshift({
+      id: ledId,
+      userId: earnerId,
+      kind: "team_reward",
+      amountPaisa: rewardPaisa,
+      balanceAfterPaisa: ew.balancePaisa,
+      referenceId: m.id,
+      idempotencyKey: idemp,
+      description: `Team milestone reward: ${m.title} (Reached PKR ${m.targetTeamInvestmentPkr.toLocaleString("en-PK")})`,
+      createdAt: nowIso,
+    });
+    sb.teamRewardClaims.unshift({
+      id: nextSeq(sb, "trc", "TRC-"),
+      earnerUserId: earnerId,
+      milestoneId: m.id,
+      milestoneTitle: m.title,
+      targetPaisa,
+      achievedInvestmentPaisa: achievedPaisa,
+      rewardPaisa,
+      basis: settings.teamRewardBasis,
+      triggerEventId,
+      ledgerEntryId: ledId,
+      awardedAt: nowIso,
+    });
+    awardedCount += 1;
+  }
+
+  return awardedCount;
+}
+
+async function evaluateUplineTeamRewardsSandbox(params: {
+  sb: SandboxState;
+  getWalletFn: (userId: string) => Promise<WalletDTO>;
+  sourceUserId: string;
+  basisEvent: "approved_deposits" | "parrot_activations";
+  triggerEventId: string;
+  settings: PlatformSettingsDTO;
+}) {
+  const { sb, getWalletFn, sourceUserId, basisEvent, triggerEventId, settings } = params;
+  if (settings.teamRewardBasis !== basisEvent) return;
+  if (!settings.teamRewardTiers.some((m) => m.enabled !== false)) return;
+
+  const uplines = resolveUplineChainSandbox(sb, sourceUserId);
+  for (const earnerId of uplines) {
+    await evaluateEarnerMilestonesSandbox({
+      sb,
+      getWalletFn,
+      earnerId,
+      triggerEventId,
+      settings,
     });
   }
 }
@@ -3128,12 +3546,15 @@ export const Store = {
     if ((await this.mode()) === "mongodb") {
       const doc = await Models.PlatformSetting().findById("default").lean();
       if (doc) {
-        const { _id: _ignored, depositAccounts, parrotTiers, networkLevels, ...rest } = doc;
+        const { _id: _ignored, depositAccounts, teamRewardTiers, parrotTiers, networkLevels, ...rest } = doc;
         return {
           ...engDefaults,
           ...rest,
           depositAccounts: Array.isArray(depositAccounts)
             ? depositAccounts.map((a) => ({ ...a, enabled: a.enabled !== false }))
+            : [],
+          teamRewardTiers: Array.isArray(teamRewardTiers)
+            ? teamRewardTiers.map((m) => ({ ...m, enabled: m.enabled !== false }))
             : [],
           parrotTiers: parrotTiers?.length ? parrotTiers.map((p) => ({ ...p, enabled: p.enabled !== false })) : defaultTiers,
           networkLevels: networkLevels?.length
@@ -3148,6 +3569,9 @@ export const Store = {
       ...sb.settings,
       depositAccounts: Array.isArray(sb.settings.depositAccounts)
         ? sb.settings.depositAccounts.map((a) => ({ ...a }))
+        : [],
+      teamRewardTiers: Array.isArray(sb.settings.teamRewardTiers)
+        ? sb.settings.teamRewardTiers.map((m) => ({ ...m }))
         : [],
       parrotTiers: sb.settings.parrotTiers?.length ? sb.settings.parrotTiers.map((p) => ({ ...p })) : defaultTiers,
       networkLevels: sb.settings.networkLevels?.length
@@ -3499,6 +3923,7 @@ export const Store = {
             totalPromoCreditedPaisa: 0,
             totalParrotEarnedPaisa: 0,
             totalNetworkEarnedPaisa: 0,
+            totalTeamRewardPaisa: 0,
             totalParrotStakedRealPaisa: 0,
             updatedAt: new Date(),
           },
@@ -3522,6 +3947,7 @@ export const Store = {
         totalPromoCreditedPaisa: 0,
         totalParrotEarnedPaisa: 0,
         totalNetworkEarnedPaisa: 0,
+        totalTeamRewardPaisa: 0,
         totalParrotStakedRealPaisa: 0,
         updatedAt: new Date().toISOString(),
       };
@@ -3902,6 +4328,14 @@ export const Store = {
                 settings,
               });
             }
+
+            await evaluateUplineTeamRewardsMongo({
+              session,
+              sourceUserId: dep.userId,
+              basisEvent: "approved_deposits",
+              triggerEventId: dep._id,
+              settings,
+            });
           }
 
           await Models.AuditLog().create(
@@ -4020,6 +4454,15 @@ export const Store = {
           settings,
         });
       }
+
+      await evaluateUplineTeamRewardsSandbox({
+        sb,
+        getWalletFn: (uid) => this.getWallet(uid),
+        sourceUserId: dep.userId,
+        basisEvent: "approved_deposits",
+        triggerEventId: dep.id,
+        settings,
+      });
     }
     await this.addAudit(actor.name, actor.role, "tx", decision === "approve" ? "Approved deposit" : "Rejected deposit", dep.id, dep.txRef);
     return { ok: true, deposit: (await this.getDepositById(dep.id))! };
@@ -5120,6 +5563,14 @@ export const Store = {
             });
           }
 
+          await evaluateUplineTeamRewardsMongo({
+            session,
+            sourceUserId: input.userId,
+            basisEvent: "parrot_activations",
+            triggerEventId: posId,
+            settings,
+          });
+
           await Models.AuditLog().create(
             [
               {
@@ -5235,6 +5686,15 @@ export const Store = {
         settings,
       });
     }
+
+    await evaluateUplineTeamRewardsSandbox({
+      sb,
+      getWalletFn: (uid) => this.getWallet(uid),
+      sourceUserId: input.userId,
+      basisEvent: "parrot_activations",
+      triggerEventId: posId,
+      settings,
+    });
 
     await this.addAudit(user.name, user.role, "tx", "Activated Parrot tier", posId, `${tier.name} · PKR ${(amountPaisa / 100).toFixed(0)}`);
     return { ok: true, position: { ...pos }, wallet: { ...w } };
@@ -5672,8 +6132,232 @@ export const Store = {
     return { updatedCount };
   },
 
+  async updateTeamRewardsConfig(
+    patch: {
+      teamRewardTiers?: TeamRewardMilestoneConfig[];
+      teamRewardBasis?: "approved_deposits" | "parrot_activations";
+    },
+    actor: { name: string; role: string }
+  ): Promise<PlatformSettingsDTO> {
+    const details: string[] = [];
+    if (patch.teamRewardTiers) details.push(`${patch.teamRewardTiers.length} milestone(s)`);
+    if (patch.teamRewardBasis) details.push(`basis ${patch.teamRewardBasis}`);
+
+    if ((await this.mode()) === "mongodb") {
+      await Models.PlatformSetting()
+        .findByIdAndUpdate("default", { $set: patch }, { new: true, upsert: true })
+        .lean();
+      await this.addAudit(actor.name, actor.role, "settings", "Updated team rewards config", "team-rewards", details.join(" · "));
+      return this.getSettings();
+    }
+    const sb = await getSandbox();
+    if (patch.teamRewardTiers) sb.settings.teamRewardTiers = patch.teamRewardTiers.map((m) => ({ ...m }));
+    if (patch.teamRewardBasis) sb.settings.teamRewardBasis = patch.teamRewardBasis;
+    await this.addAudit(actor.name, actor.role, "settings", "Updated team rewards config", "team-rewards", details.join(" · "));
+    return this.getSettings();
+  },
+
+  async listTeamRewardClaims(earnerUserId?: string): Promise<TeamRewardClaimDTO[]> {
+    const users = await this.listUsers();
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    if ((await this.mode()) === "mongodb") {
+      const q = earnerUserId ? { earnerUserId } : {};
+      const docs = await Models.TeamRewardClaim().find(q).sort({ awardedAt: -1 }).limit(300).lean();
+      return docs.map((c) => {
+        const u = userMap.get(c.earnerUserId);
+        return {
+          id: c._id,
+          earnerUserId: c.earnerUserId,
+          earnerName: u?.name ?? "Member",
+          earnerHandle: u ? `@${u.username}` : c.earnerUserId,
+          milestoneId: c.milestoneId,
+          milestoneTitle: c.milestoneTitle,
+          targetPaisa: c.targetPaisa,
+          achievedInvestmentPaisa: c.achievedInvestmentPaisa,
+          rewardPaisa: c.rewardPaisa,
+          basis: c.basis,
+          triggerEventId: c.triggerEventId ?? "",
+          ledgerEntryId: c.ledgerEntryId,
+          awardedAt: c.awardedAt.toISOString(),
+        };
+      });
+    }
+    const sb = await getSandbox();
+    const items = earnerUserId
+      ? sb.teamRewardClaims.filter((c) => c.earnerUserId === earnerUserId)
+      : sb.teamRewardClaims;
+    return items.map((c) => {
+      const u = userMap.get(c.earnerUserId);
+      return {
+        ...c,
+        earnerName: u?.name ?? "Member",
+        earnerHandle: u ? `@${u.username}` : c.earnerUserId,
+      };
+    });
+  },
+
+  async getTeamRewardProgress(userId: string): Promise<TeamRewardSummaryDTO> {
+    const [settings, claims, wallet] = await Promise.all([
+      this.getSettings(),
+      this.listTeamRewardClaims(userId),
+      this.getWallet(userId),
+    ]);
+    const maxLevelsCount = Math.max(1, settings.networkLevels.length);
+    const basis = settings.teamRewardBasis ?? "approved_deposits";
+
+    let byDepthPaisa: Map<number, number>;
+    let contributors: Array<{ id: string; name: string; username: string; level: number; investmentPaisa: number }>;
+    if ((await this.mode()) === "mongodb") {
+      ({ byDepthPaisa, contributors } = await computeTeamInvestmentMongo({
+        earnerId: userId,
+        basis,
+        maxDepthCap: maxLevelsCount,
+      }));
+    } else {
+      const sb = await getSandbox();
+      ({ byDepthPaisa, contributors } = computeTeamInvestmentSandbox(sb, userId, basis, maxLevelsCount));
+    }
+
+    const totalTeamInvestmentPaisa = sumByLevelLimit(byDepthPaisa, 0, maxLevelsCount);
+    const claimByMilestone = new Map(claims.map((c) => [c.milestoneId, c]));
+
+    const milestones: TeamRewardProgressItem[] = settings.teamRewardTiers
+      .filter((m) => m.enabled !== false)
+      .map((m) => {
+        const targetPaisa = Math.round(m.targetTeamInvestmentPkr * 100);
+        const rewardPaisa = Math.round(m.rewardPkr * 100);
+        const currentPaisa = sumByLevelLimit(byDepthPaisa, m.maxLevelDepth, maxLevelsCount);
+        const existingClaim = claimByMilestone.get(m.id);
+        const remainingPaisa = Math.max(0, targetPaisa - currentPaisa);
+        const rawPct = targetPaisa > 0 ? Math.min(100, (currentPaisa / targetPaisa) * 100) : 0;
+        const percent = Math.round(rawPct * 10) / 10;
+        const status: TeamRewardProgressItem["status"] = existingClaim
+          ? "claimed"
+          : currentPaisa >= targetPaisa
+            ? "claimable"
+            : "in_progress";
+
+        return {
+          ...m,
+          targetPaisa,
+          rewardPaisa,
+          currentPaisa,
+          remainingPaisa,
+          percent,
+          status,
+          awardedAt: existingClaim?.awardedAt ?? null,
+        };
+      });
+
+    const nextMilestone =
+      milestones.find((m) => m.status === "claimable") ??
+      milestones.find((m) => m.status === "in_progress") ??
+      milestones[milestones.length - 1] ??
+      null;
+
+    return {
+      basis,
+      totalTeamInvestmentPaisa,
+      totalTeamRewardEarnedPaisa: wallet.totalTeamRewardPaisa ?? 0,
+      nextMilestone,
+      milestones,
+      claims,
+      topContributors: contributors.slice(0, 10),
+    };
+  },
+
+  async claimTeamRewardMilestone(
+    userId: string,
+    milestoneId: string
+  ): Promise<{ ok: true; awardedCount: number; wallet: WalletDTO } | { ok: false; error: string }> {
+    const settings = await this.getSettings();
+    const milestone = settings.teamRewardTiers.find((m) => m.id === milestoneId && m.enabled !== false);
+    if (!milestone) {
+      return { ok: false, error: "Team reward milestone not found or disabled." };
+    }
+
+    if ((await this.mode()) === "mongodb") {
+      const session = await mongoose.startSession();
+      try {
+        let awardedCount = 0;
+        await session.withTransaction(async () => {
+          awardedCount = await evaluateEarnerMilestonesMongo({
+            session,
+            earnerId: userId,
+            triggerEventId: "member-claim",
+            settings,
+            onlyMilestoneId: milestoneId,
+          });
+        });
+        if (awardedCount === 0) {
+          return { ok: false, error: "Milestone either already claimed or team investment target not reached yet." };
+        }
+        return { ok: true, awardedCount, wallet: await this.getWallet(userId) };
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    const sb = await getSandbox();
+    const awardedCount = await evaluateEarnerMilestonesSandbox({
+      sb,
+      getWalletFn: (uid) => this.getWallet(uid),
+      earnerId: userId,
+      triggerEventId: "member-claim",
+      settings,
+      onlyMilestoneId: milestoneId,
+    });
+    if (awardedCount === 0) {
+      return { ok: false, error: "Milestone either already claimed or team investment target not reached yet." };
+    }
+    return { ok: true, awardedCount, wallet: await this.getWallet(userId) };
+  },
+
+  async evaluateAllTeamRewards(actor: { name: string; role: string }): Promise<{ awardedCount: number }> {
+    const settings = await this.getSettings();
+    if (!settings.teamRewardTiers.some((m) => m.enabled !== false)) {
+      return { awardedCount: 0 };
+    }
+    const users = await this.listUsers();
+    const activeIds = users.filter((u) => u.status === "active").map((u) => u.id);
+    let awardedCount = 0;
+
+    if ((await this.mode()) === "mongodb") {
+      for (const earnerId of activeIds) {
+        const session = await mongoose.startSession();
+        try {
+          await session.withTransaction(async () => {
+            awardedCount += await evaluateEarnerMilestonesMongo({
+              session,
+              earnerId,
+              triggerEventId: "owner-sync",
+              settings,
+            });
+          });
+        } finally {
+          await session.endSession();
+        }
+      }
+      await this.addAudit(actor.name, actor.role, "settings", "Synced team milestone rewards", "team-rewards", `${awardedCount} reward(s) awarded`);
+      return { awardedCount };
+    }
+
+    const sb = await getSandbox();
+    for (const earnerId of activeIds) {
+      awardedCount += await evaluateEarnerMilestonesSandbox({
+        sb,
+        getWalletFn: (uid) => this.getWallet(uid),
+        earnerId,
+        triggerEventId: "owner-sync",
+        settings,
+      });
+    }
+    await this.addAudit(actor.name, actor.role, "settings", "Synced team milestone rewards", "team-rewards", `${awardedCount} reward(s) awarded`);
+    return { awardedCount };
+  },
+
   async exportPlatformJson(actor: { name: string; role: string }) {
-    const [users, deposits, withdrawals, ledger, promos, giveaways, parrotPositions, networkRewards, announcements, tickets, auditLogs, settings] =
+    const [users, deposits, withdrawals, ledger, promos, giveaways, parrotPositions, networkRewards, teamRewardClaims, announcements, tickets, auditLogs, settings] =
       await Promise.all([
         this.listUsers(),
         this.listDeposits(),
@@ -5683,6 +6367,7 @@ export const Store = {
         this.listGiveaways(),
         this.listParrotPositions(),
         this.listNetworkRewards(),
+        this.listTeamRewardClaims(),
         this.listAnnouncements(false),
         this.listTickets(),
         this.listAuditLogs(),
@@ -5700,6 +6385,7 @@ export const Store = {
       giveaways,
       parrotPositions,
       networkRewards,
+      teamRewardClaims,
       announcements,
       tickets,
       auditLogs,

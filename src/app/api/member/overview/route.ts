@@ -23,6 +23,7 @@ export async function GET() {
     parrotPositions,
     networkRewards,
     teamSummary,
+    teamRewardSummary,
   ] = await Promise.all([
     Store.listUsers(),
     Store.listAnnouncements(true),
@@ -38,6 +39,7 @@ export async function GET() {
     Store.listParrotPositions(auth.ctx.userId),
     Store.listNetworkRewards(auth.ctx.userId),
     Store.getTeamNetworkSummary(auth.ctx.userId),
+    Store.getTeamRewardProgress(auth.ctx.userId),
   ]);
 
   const me = users.find((u) => u.id === auth.ctx.userId);
@@ -107,6 +109,7 @@ export async function GET() {
     parrotPositions,
     networkRewards,
     teamSummary,
+    teamRewardSummary,
     parrotEngine: {
       mode: settings.parrotLabMode,
       principalReturn: settings.parrotPrincipalReturn,

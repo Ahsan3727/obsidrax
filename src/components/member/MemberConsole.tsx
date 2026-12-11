@@ -186,7 +186,7 @@ export function MemberConsole() {
   const [wdBank, setWdBank] = useState("HBL");
   const [wdAccName, setWdAccName] = useState("");
   const [wdAccNum, setWdAccNum] = useState("");
-  const [wdAmt, setWdAmt] = useState("500");
+  const [wdAmt, setWdAmt] = useState("50");
   const [wdSubmitting, setWdSubmitting] = useState(false);
 
   // History filter
@@ -1213,6 +1213,7 @@ export function MemberConsole() {
                     required
                     type="number"
                     min={data.settings.minWithdrawPkr}
+                    placeholder={String(data.settings.minWithdrawPkr)}
                     value={wdAmt}
                     onChange={(e) => setWdAmt(e.target.value)}
                     className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold tabular-nums"

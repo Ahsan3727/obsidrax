@@ -373,7 +373,7 @@ const PlatformSettingSchema = new Schema<PlatformSettingDoc>(
     allowRegistration: { type: Boolean, default: true },
     minDepositPkr: { type: Number, default: 100 },
     maxDepositPkr: { type: Number, default: 500000 },
-    minWithdrawPkr: { type: Number, default: 500 },
+    minWithdrawPkr: { type: Number, default: 50 },
     depositFeePct: { type: Number, default: 1 },
     sessionTimeoutMin: { type: Number, default: 30 },
     requireAdmin2fa: { type: Boolean, default: false },

@@ -12,7 +12,7 @@ const PatchSettingsSchema = z.object({
   allowRegistration: z.boolean().optional(),
   minDepositPkr: z.number().int().min(10).max(100000).optional(),
   maxDepositPkr: z.number().int().min(100).max(10000000).optional(),
-  minWithdrawPkr: z.number().int().min(100).max(500000).optional(),
+  minWithdrawPkr: z.number().int().min(50).max(500000).optional(),
   depositFeePct: z.number().min(0).max(10).optional(),
   sessionTimeoutMin: z.number().int().min(5).max(240).optional(),
   requireAdmin2fa: z.boolean().optional(),

@@ -2148,7 +2148,7 @@ export function SettingsSection({
             <label className="mb-1 block text-xs font-bold">Minimum withdrawal (PKR)</label>
             <input
               type="number"
-              min={100}
+              min={50}
               value={minWd}
               onChange={(e) => setMinWd(Number(e.target.value))}
               className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold tabular-nums"

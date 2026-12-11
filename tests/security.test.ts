@@ -1093,3 +1093,60 @@ test("Team Rewards track cumulative team investment bars and auto-credit milesto
     await Store.updateSettings({ depositFeePct: 1, networkTrigger: "deposit" }, { name: "Owner", role: "owner" });
   }
 });
+
+test("minimum withdrawal defaults to PKR 50, rejects below 50, and accepts PKR 50 requests", async () => {
+  const unique = Date.now().toString().slice(-6);
+  const uname = `wd50_${unique}`;
+  const initialSettings = await Store.getSettings();
+  assert.equal(initialSettings.minWithdrawPkr, 50);
+
+  const reg = await Store.registerMember({
+    name: "Withdraw Fifty",
+    username: uname,
+    email: `${uname}@example.pk`,
+    phone: "+92 300 9900050",
+    password: "MemberPass#2026",
+  });
+  assert.equal(reg.ok, true);
+  if (!reg.ok) return;
+
+  const depRes = await Store.createDepositRequest({
+    userId: reg.user.id,
+    bankName: "HBL",
+    accountName: "Withdraw Fifty",
+    accountNumber: "03009900050",
+    txRef: `TXWD50${unique}`,
+    amountPkr: 100,
+    receiptPublicId: `obsidrax/deposit_receipt/wd50_${unique}`,
+    receiptFormat: "png",
+  });
+  assert.equal(depRes.ok, true);
+  if (!depRes.ok) return;
+  await Store.reviewDeposit(depRes.deposit.id, "approve", "Approved 100", { name: "Owner", role: "owner" });
+
+  // Below PKR 50 must fail
+  const underWd = await Store.createWithdrawalRequest({
+    userId: reg.user.id,
+    bankName: "HBL",
+    accountName: "Withdraw Fifty",
+    accountNumber: "03009900050",
+    amountPkr: 49,
+  });
+  assert.equal(underWd.ok, false);
+  if (!underWd.ok) {
+    assert.match(underWd.error, /Minimum withdrawal is PKR 50\./);
+  }
+
+  // Exact PKR 50 must succeed and hold 5,000 paisa
+  const exactWd = await Store.createWithdrawalRequest({
+    userId: reg.user.id,
+    bankName: "HBL",
+    accountName: "Withdraw Fifty",
+    accountNumber: "03009900050",
+    amountPkr: 50,
+  });
+  assert.equal(exactWd.ok, true);
+  const walletAfter = await Store.getWallet(reg.user.id);
+  assert.equal(walletAfter.heldPaisa, 5000);
+  assert.equal(walletAfter.balancePaisa, 4900);
+});

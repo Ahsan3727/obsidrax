@@ -794,7 +794,7 @@ async function createInitialSandbox(): Promise<SandboxState> {
       allowRegistration: true,
       minDepositPkr: 100,
       maxDepositPkr: 500000,
-      minWithdrawPkr: 500,
+      minWithdrawPkr: 50,
       depositFeePct: 1,
       sessionTimeoutMin: 30,
       requireAdmin2fa: false,

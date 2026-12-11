@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/api-guard";
+import { normalizeWhatsappCommunityUrl } from "@/lib/reference";
 import { safeError } from "@/lib/security";
 import { Store } from "@/lib/store";
 
@@ -25,6 +26,10 @@ const PatchSettingsSchema = z.object({
   maxActiveParrotLiabilityPkr: z.number().int().min(0).max(1_000_000_000).optional(),
   signupBonusPkr: z.number().min(0).max(100_000).optional(),
   signupBonusOnePerPhone: z.boolean().optional(),
+  whatsappCommunityUrl: z.string().trim().max(300).optional(),
+  whatsappCommunityTitle: z.string().trim().min(2, "Community headline must be at least 2 characters").max(80).optional(),
+  whatsappCommunitySubtitle: z.string().trim().max(180).optional(),
+  whatsappCommunityEnabled: z.boolean().optional(),
 });
 
 const InviteAdminSchema = z.object({
@@ -90,7 +95,16 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  const settings = await Store.updateSettings(parsed.data, { name: auth.ctx.name, role: auth.ctx.role });
+  const nextPatch = { ...parsed.data };
+  if (nextPatch.whatsappCommunityUrl !== undefined) {
+    const waCheck = normalizeWhatsappCommunityUrl(nextPatch.whatsappCommunityUrl);
+    if (!waCheck.ok) {
+      return safeError(400, waCheck.error);
+    }
+    nextPatch.whatsappCommunityUrl = waCheck.url;
+  }
+
+  const settings = await Store.updateSettings(nextPatch, { name: auth.ctx.name, role: auth.ctx.role });
   return NextResponse.json({ settings });
 }
 

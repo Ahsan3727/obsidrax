@@ -23,7 +23,15 @@ import { Drawer, Modal } from "@/components/ui/Overlay";
 import { launchConfetti } from "@/components/ui/confetti";
 import { useTheme, useToast } from "@/components/Providers";
 import { ADMIN_ROLES, PERMISSION_MATRIX, can, type AdminRole } from "@/lib/rbac";
-import { BANK_OPTIONS, formatPkr, type DepositAccountConfig } from "@/lib/reference";
+import {
+  BANK_OPTIONS,
+  DEFAULT_WHATSAPP_SUBTITLE,
+  DEFAULT_WHATSAPP_TITLE,
+  formatPkr,
+  normalizeWhatsappCommunityUrl,
+  type DepositAccountConfig,
+} from "@/lib/reference";
+import { WhatsappCommunityCard } from "@/components/shared/WhatsappCommunityCard";
 import type {
   AnnouncementDTO,
   AuditLogDTO,
@@ -1860,26 +1868,41 @@ export function SupportSection({
   );
 }
 
+export type SettingsTab = "general" | "community" | "limits" | "engine" | "security" | "team" | "data";
+
 export function SettingsSection({
   settings,
   team,
   actorRole,
+  initialTab = "general",
   onRefresh,
 }: {
   settings: PlatformSettingsDTO;
   team: UserDTO[];
   actorRole: AdminRole;
+  initialTab?: SettingsTab;
   onRefresh: () => void;
 }) {
   const { theme, toggleTheme } = useTheme();
   const { pushToast } = useToast();
-  const [tab, setTab] = useState<"general" | "limits" | "engine" | "security" | "team" | "data">("general");
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const [siteName, setSiteName] = useState(settings.siteName);
   const [supportEmail, setSupportEmail] = useState(settings.supportEmail);
   const [supportHours, setSupportHours] = useState(settings.supportHours);
   const [maintenanceMode, setMaintenanceMode] = useState(settings.maintenanceMode);
   const [allowRegistration, setAllowRegistration] = useState(settings.allowRegistration);
+
+  const [waUrl, setWaUrl] = useState(settings.whatsappCommunityUrl ?? "");
+  const [waTitle, setWaTitle] = useState(settings.whatsappCommunityTitle || DEFAULT_WHATSAPP_TITLE);
+  const [waSubtitle, setWaSubtitle] = useState(
+    settings.whatsappCommunitySubtitle || DEFAULT_WHATSAPP_SUBTITLE
+  );
+  const [waEnabled, setWaEnabled] = useState(settings.whatsappCommunityEnabled !== false);
 
   const [minDep, setMinDep] = useState(settings.minDepositPkr);
   const [maxDep, setMaxDep] = useState(settings.maxDepositPkr);
@@ -2021,6 +2044,7 @@ export function SettingsSection({
         {(
           [
             ["general", "General"],
+            ["community", "WhatsApp Community"],
             ["limits", "Limits & Signup Bonus"],
             ["engine", "Parrot & Network Engine"],
             ["security", "Security & 2FA"],
@@ -2042,6 +2066,165 @@ export function SettingsSection({
           </button>
         ))}
       </div>
+
+      {tab === "community" && (() => {
+        const waCheck = normalizeWhatsappCommunityUrl(waUrl);
+        const validWaUrl = waCheck.ok ? waCheck.url : "";
+        return (
+          <div className="flex flex-col gap-5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!waCheck.ok) {
+                  pushToast(waCheck.error, "err");
+                  return;
+                }
+                setWaUrl(waCheck.url);
+                savePatch(
+                  {
+                    whatsappCommunityUrl: waCheck.url,
+                    whatsappCommunityTitle: waTitle.trim() || DEFAULT_WHATSAPP_TITLE,
+                    whatsappCommunitySubtitle: waSubtitle.trim() || DEFAULT_WHATSAPP_SUBTITLE,
+                    whatsappCommunityEnabled: waEnabled,
+                  },
+                  waCheck.url
+                    ? "WhatsApp Community link updated for member dashboard."
+                    : "WhatsApp Community link cleared."
+                );
+              }}
+              className="flex flex-col gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-extrabold">WhatsApp Community Link Provider</h2>
+                  <p className="text-xs text-[var(--gray)]">
+                    Configure the official WhatsApp Community, Group, or Channel invite shown on every member&apos;s dashboard.
+                  </p>
+                </div>
+                <Badge variant={waEnabled && validWaUrl ? "ok" : "neu"}>
+                  {waEnabled && validWaUrl ? "Live on Dashboard" : "Not Visible"}
+                </Badge>
+              </div>
+
+              <label className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--light)]/60 p-3.5 text-sm font-semibold">
+                <div>
+                  <div>Show WhatsApp Community Card on Member Dashboard</div>
+                  <div className="text-xs font-normal text-[var(--gray)]">
+                    Toggle visibility without losing your saved WhatsApp invite URL.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={waEnabled}
+                  onChange={(e) => setWaEnabled(e.target.checked)}
+                />
+              </label>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold">
+                  WhatsApp Community / Group / Channel Invite URL
+                </label>
+                <input
+                  type="text"
+                  value={waUrl}
+                  onChange={(e) => setWaUrl(e.target.value)}
+                  placeholder="https://chat.whatsapp.com/YourCommunityInviteCode"
+                  className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 font-mono text-sm"
+                />
+                {!waCheck.ok ? (
+                  <p className="mt-1 text-xs font-semibold text-[var(--bad-t)]">{waCheck.error}</p>
+                ) : (
+                  <p className="mt-1 text-xs text-[var(--gray)]">
+                    Accepted formats: <code>https://chat.whatsapp.com/...</code>,{" "}
+                    <code>https://whatsapp.com/channel/...</code>, or <code>https://wa.me/...</code>
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold">Card Headline</label>
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    value={waTitle}
+                    onChange={(e) => setWaTitle(e.target.value)}
+                    placeholder={DEFAULT_WHATSAPP_TITLE}
+                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-bold">Member Callout / Subtitle</label>
+                  <textarea
+                    rows={2}
+                    maxLength={180}
+                    value={waSubtitle}
+                    onChange={(e) => setWaSubtitle(e.target.value)}
+                    placeholder={DEFAULT_WHATSAPP_SUBTITLE}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  className="h-10 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
+                >
+                  Save Community Link
+                </button>
+                {validWaUrl && (
+                  <a
+                    href={validWaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-10 items-center rounded-xl border border-[var(--border)] bg-[var(--light)] px-4 text-xs font-bold hover:border-[var(--primary)]"
+                  >
+                    Test Invite Link →
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWaTitle(DEFAULT_WHATSAPP_TITLE);
+                    setWaSubtitle(DEFAULT_WHATSAPP_SUBTITLE);
+                  }}
+                  className="inline-flex h-10 items-center rounded-xl border border-[var(--border)] px-3.5 text-xs font-bold text-[var(--gray)]"
+                >
+                  Reset Default Text
+                </button>
+                {waUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWaUrl("");
+                      savePatch({ whatsappCommunityUrl: "" }, "WhatsApp Community link removed.");
+                    }}
+                    className="inline-flex h-10 items-center rounded-xl border border-[var(--border)] px-3.5 text-xs font-bold text-[var(--bad-t)]"
+                  >
+                    Clear Link
+                  </button>
+                )}
+              </div>
+            </form>
+
+            <div>
+              <div className="mb-2 text-xs font-extrabold uppercase tracking-wide text-[var(--gray)]">
+                Live Member Dashboard Preview
+              </div>
+              <WhatsappCommunityCard
+                url={validWaUrl}
+                title={waTitle}
+                subtitle={waSubtitle}
+                enabled={waEnabled}
+                previewMode
+                onCopy={(msg) => pushToast(msg)}
+              />
+            </div>
+          </div>
+        );
+      })()}
 
       {tab === "general" && (
         <form

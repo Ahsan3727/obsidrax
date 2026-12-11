@@ -137,6 +137,22 @@ body {
   animation: barGlow 2s ease-in-out infinite;
 }
 
+@keyframes waGlow {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.06);
+  }
+}
+
+.animate-wa-glow {
+  animation: waGlow 2.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

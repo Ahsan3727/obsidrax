@@ -1,5 +1,7 @@
 import mongoose, { Schema, type Model } from "mongoose";
 import {
+  DEFAULT_WHATSAPP_SUBTITLE,
+  DEFAULT_WHATSAPP_TITLE,
   NETWORK_LEVELS,
   PARROT_CONCEPTS,
   type DepositAccountConfig,
@@ -303,6 +305,10 @@ export interface PlatformSettingDoc {
   depositAccounts?: DepositAccountConfig[];
   teamRewardBasis?: "approved_deposits" | "parrot_activations";
   teamRewardTiers?: TeamRewardMilestoneConfig[];
+  whatsappCommunityUrl?: string;
+  whatsappCommunityTitle?: string;
+  whatsappCommunitySubtitle?: string;
+  whatsappCommunityEnabled?: boolean;
   parrotTiers?: ParrotConcept[];
   networkLevels?: NetworkLevelConcept[];
 }
@@ -405,6 +411,10 @@ const PlatformSettingSchema = new Schema<PlatformSettingDoc>(
       default: "approved_deposits",
     },
     teamRewardTiers: { type: [TeamRewardMilestoneSubSchema], default: () => [] },
+    whatsappCommunityUrl: { type: String, default: "" },
+    whatsappCommunityTitle: { type: String, default: DEFAULT_WHATSAPP_TITLE },
+    whatsappCommunitySubtitle: { type: String, default: DEFAULT_WHATSAPP_SUBTITLE },
+    whatsappCommunityEnabled: { type: Boolean, default: true },
     parrotTiers: { type: [ParrotTierSubSchema], default: () => PARROT_CONCEPTS.map((p) => ({ ...p })) },
     networkLevels: { type: [NetworkLevelSubSchema], default: () => NETWORK_LEVELS.map((l) => ({ ...l })) },
   },

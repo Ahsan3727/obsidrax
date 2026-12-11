@@ -37,6 +37,7 @@ import { useTheme, useToast } from "@/components/Providers";
 import { ParrotLabView, type ParrotEngineInfo } from "@/components/shared/ParrotLabView";
 import { TeamNetworkView } from "@/components/shared/TeamNetworkView";
 import { TeamRewardsView } from "@/components/shared/TeamRewardsView";
+import { WhatsappCommunityCard } from "@/components/shared/WhatsappCommunityCard";
 import {
   formatPkr,
   type DepositAccountConfig,
@@ -98,6 +99,10 @@ interface MemberOverviewData {
     minWithdrawPkr: number;
     depositFeePct: number;
     signupBonusPkr?: number;
+    whatsappCommunityUrl?: string;
+    whatsappCommunityTitle?: string;
+    whatsappCommunitySubtitle?: string;
+    whatsappCommunityEnabled?: boolean;
   };
   depositAccounts?: DepositAccountConfig[];
   announcements: AnnouncementDTO[];
@@ -769,6 +774,14 @@ export function MemberConsole() {
                 </div>
               ))}
             </div>
+
+            <WhatsappCommunityCard
+              url={data.settings.whatsappCommunityUrl}
+              title={data.settings.whatsappCommunityTitle}
+              subtitle={data.settings.whatsappCommunitySubtitle}
+              enabled={data.settings.whatsappCommunityEnabled}
+              onCopy={(msg) => pushToast(msg)}
+            />
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">

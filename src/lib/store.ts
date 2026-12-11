@@ -7,10 +7,13 @@ import { buildOtpAuthUri, generateTotpSecret, verifyTotpCode } from "./totp";
 import { AdminRole, isAdminRole, UserRole } from "./rbac";
 import {
   DAY_DURATION_MS,
+  DEFAULT_WHATSAPP_SUBTITLE,
+  DEFAULT_WHATSAPP_TITLE,
   NETWORK_LEVELS,
   PARROT_CONCEPTS,
   computeParrotAccrualState,
   normalizePhoneDigits,
+  normalizeWhatsappCommunityUrl,
   type DepositAccountConfig,
   type NetworkLevelConcept,
   type ParrotConcept,
@@ -244,6 +247,10 @@ export interface PlatformSettingsDTO {
   depositAccounts: DepositAccountConfig[];
   teamRewardBasis: "approved_deposits" | "parrot_activations";
   teamRewardTiers: TeamRewardMilestoneConfig[];
+  whatsappCommunityUrl: string;
+  whatsappCommunityTitle: string;
+  whatsappCommunitySubtitle: string;
+  whatsappCommunityEnabled: boolean;
   parrotTiers: ParrotConcept[];
   networkLevels: NetworkLevelConcept[];
 }
@@ -810,6 +817,10 @@ async function createInitialSandbox(): Promise<SandboxState> {
       depositAccounts: [],
       teamRewardBasis: "approved_deposits",
       teamRewardTiers: [],
+      whatsappCommunityUrl: "",
+      whatsappCommunityTitle: DEFAULT_WHATSAPP_TITLE,
+      whatsappCommunitySubtitle: DEFAULT_WHATSAPP_SUBTITLE,
+      whatsappCommunityEnabled: true,
       parrotTiers: PARROT_CONCEPTS.map((p) => ({ ...p })),
       networkLevels: NETWORK_LEVELS.map((l) => ({ ...l })),
     },
@@ -853,6 +864,10 @@ function defaultEngineSettings() {
     depositAccounts: [] as DepositAccountConfig[],
     teamRewardBasis: "approved_deposits" as const,
     teamRewardTiers: [] as TeamRewardMilestoneConfig[],
+    whatsappCommunityUrl: "",
+    whatsappCommunityTitle: DEFAULT_WHATSAPP_TITLE,
+    whatsappCommunitySubtitle: DEFAULT_WHATSAPP_SUBTITLE,
+    whatsappCommunityEnabled: true,
   };
 }
 
@@ -3547,9 +3562,14 @@ export const Store = {
       const doc = await Models.PlatformSetting().findById("default").lean();
       if (doc) {
         const { _id: _ignored, depositAccounts, teamRewardTiers, parrotTiers, networkLevels, ...rest } = doc;
+        const waNorm = normalizeWhatsappCommunityUrl(rest.whatsappCommunityUrl);
         return {
           ...engDefaults,
           ...rest,
+          whatsappCommunityUrl: waNorm.ok ? waNorm.url : "",
+          whatsappCommunityTitle: rest.whatsappCommunityTitle?.trim() || DEFAULT_WHATSAPP_TITLE,
+          whatsappCommunitySubtitle: rest.whatsappCommunitySubtitle?.trim() || DEFAULT_WHATSAPP_SUBTITLE,
+          whatsappCommunityEnabled: rest.whatsappCommunityEnabled !== false,
           depositAccounts: Array.isArray(depositAccounts)
             ? depositAccounts.map((a) => ({ ...a, enabled: a.enabled !== false }))
             : [],
@@ -3564,9 +3584,14 @@ export const Store = {
       }
     }
     const sb = await getSandbox();
+    const waNorm = normalizeWhatsappCommunityUrl(sb.settings.whatsappCommunityUrl);
     return {
       ...engDefaults,
       ...sb.settings,
+      whatsappCommunityUrl: waNorm.ok ? waNorm.url : "",
+      whatsappCommunityTitle: sb.settings.whatsappCommunityTitle?.trim() || DEFAULT_WHATSAPP_TITLE,
+      whatsappCommunitySubtitle: sb.settings.whatsappCommunitySubtitle?.trim() || DEFAULT_WHATSAPP_SUBTITLE,
+      whatsappCommunityEnabled: sb.settings.whatsappCommunityEnabled !== false,
       depositAccounts: Array.isArray(sb.settings.depositAccounts)
         ? sb.settings.depositAccounts.map((a) => ({ ...a }))
         : [],
@@ -3584,16 +3609,21 @@ export const Store = {
     patch: Partial<PlatformSettingsDTO>,
     actor: { name: string; role: string }
   ): Promise<PlatformSettingsDTO> {
+    const cleanPatch = { ...patch };
+    if (cleanPatch.whatsappCommunityUrl !== undefined) {
+      const check = normalizeWhatsappCommunityUrl(cleanPatch.whatsappCommunityUrl);
+      if (check.ok) cleanPatch.whatsappCommunityUrl = check.url;
+    }
     if ((await this.mode()) === "mongodb") {
       await Models.PlatformSetting()
-        .findByIdAndUpdate("default", { $set: patch }, { new: true, upsert: true })
+        .findByIdAndUpdate("default", { $set: cleanPatch }, { new: true, upsert: true })
         .lean();
-      await this.addAudit(actor.name, actor.role, "settings", "Updated platform settings", "default", Object.keys(patch).join(", "));
+      await this.addAudit(actor.name, actor.role, "settings", "Updated platform settings", "default", Object.keys(cleanPatch).join(", "));
       return this.getSettings();
     }
     const sb = await getSandbox();
-    Object.assign(sb.settings, patch);
-    await this.addAudit(actor.name, actor.role, "settings", "Updated platform settings", "default", Object.keys(patch).join(", "));
+    Object.assign(sb.settings, cleanPatch);
+    await this.addAudit(actor.name, actor.role, "settings", "Updated platform settings", "default", Object.keys(cleanPatch).join(", "));
     return this.getSettings();
   },
 

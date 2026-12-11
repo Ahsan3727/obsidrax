@@ -436,3 +436,67 @@ export function computeParrotAccrualState(
     isMatured,
   };
 }
+
+export const DEFAULT_WHATSAPP_TITLE = "OBSIDRAX Official WhatsApp Community";
+export const DEFAULT_WHATSAPP_SUBTITLE =
+  "Get instant payout alerts, giveaway drops, promo codes, and direct community announcements.";
+
+const ALLOWED_WHATSAPP_HOSTS = new Set(["chat.whatsapp.com", "whatsapp.com", "www.whatsapp.com", "wa.me"]);
+
+/**
+ * Validate and normalize a WhatsApp Community, Group, Channel, or wa.me invite URL.
+ * Empty string clears the link; non-empty values must target an official WhatsApp domain over HTTPS.
+ */
+export function normalizeWhatsappCommunityUrl(
+  raw?: string | null
+): { ok: true; url: string } | { ok: false; error: string } {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return { ok: true, url: "" };
+  if (trimmed.length > 300 || /\s/.test(trimmed)) {
+    return { ok: false, error: "WhatsApp link cannot contain spaces or exceed 300 characters." };
+  }
+
+  let candidate = trimmed;
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(candidate)) {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(candidate)) {
+      return {
+        ok: false,
+        error: "Enter a valid WhatsApp invite link (e.g. https://chat.whatsapp.com/... or https://whatsapp.com/channel/...).",
+      };
+    }
+    candidate = `https://${candidate}`;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return {
+      ok: false,
+      error: "Enter a valid WhatsApp invite link (e.g. https://chat.whatsapp.com/...).",
+    };
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return { ok: false, error: "WhatsApp link must use https://." };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!ALLOWED_WHATSAPP_HOSTS.has(host)) {
+    return {
+      ok: false,
+      error: "Only official WhatsApp URLs are allowed (chat.whatsapp.com, whatsapp.com, or wa.me).",
+    };
+  }
+
+  const path = parsed.pathname.replace(/^\/+|\/+$/g, "");
+  if (!path) {
+    return {
+      ok: false,
+      error: "Include your full WhatsApp community invite or channel path after the domain.",
+    };
+  }
+
+  parsed.protocol = "https:";
+  return { ok: true, url: parsed.toString() };
+}

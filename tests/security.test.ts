@@ -3,12 +3,15 @@ import test from "node:test";
 import { extractMongoDbName, getEnvStatus } from "../src/lib/env";
 import { can, isAdminRole } from "../src/lib/rbac";
 import {
+  DEFAULT_WHATSAPP_SUBTITLE,
+  DEFAULT_WHATSAPP_TITLE,
   NETWORK_LEVELS,
   NetworkLevelsArraySchema,
   PARROT_CONCEPTS,
   ParrotTiersArraySchema,
   normalizeNetworkLevels,
   normalizeParrotTiers,
+  normalizeWhatsappCommunityUrl,
 } from "../src/lib/reference";
 import { checkRateLimit, hashPassword, verifyPassword } from "../src/lib/security";
 import { createAuthenticatedUploadSignature, isValidObsidraxPublicId } from "../src/lib/cloudinary";
@@ -1149,4 +1152,56 @@ test("minimum withdrawal defaults to PKR 50, rejects below 50, and accepts PKR 5
   const walletAfter = await Store.getWallet(reg.user.id);
   assert.equal(walletAfter.heldPaisa, 5000);
   assert.equal(walletAfter.balancePaisa, 4900);
+});
+
+test("WhatsApp Community URL validator rejects unsafe links and Store persists community settings", async () => {
+  // Valid URLs & auto-HTTPS normalization
+  assert.deepEqual(normalizeWhatsappCommunityUrl(""), { ok: true, url: "" });
+  assert.deepEqual(normalizeWhatsappCommunityUrl("chat.whatsapp.com/InviteCode123"), {
+    ok: true,
+    url: "https://chat.whatsapp.com/InviteCode123",
+  });
+  assert.deepEqual(normalizeWhatsappCommunityUrl("https://whatsapp.com/channel/0029VaTest"), {
+    ok: true,
+    url: "https://whatsapp.com/channel/0029VaTest",
+  });
+  assert.deepEqual(normalizeWhatsappCommunityUrl("https://wa.me/923001234567"), {
+    ok: true,
+    url: "https://wa.me/923001234567",
+  });
+
+  // Reject unsafe schemes, non-WhatsApp hosts, bare domains, and spaces
+  assert.equal(normalizeWhatsappCommunityUrl("javascript:alert(1)").ok, false);
+  assert.equal(normalizeWhatsappCommunityUrl("https://evil.example.com/chat").ok, false);
+  assert.equal(normalizeWhatsappCommunityUrl("https://chat.whatsapp.com/").ok, false);
+  assert.equal(normalizeWhatsappCommunityUrl("https://chat.whatsapp.com/bad link").ok, false);
+
+  try {
+    const saved = await Store.updateSettings(
+      {
+        whatsappCommunityUrl: "chat.whatsapp.com/ObsidraxVIP99",
+        whatsappCommunityTitle: "Join OBSIDRAX VIP",
+        whatsappCommunitySubtitle: "Daily promo codes & payout proof updates.",
+        whatsappCommunityEnabled: true,
+      },
+      { name: "Owner", role: "owner" }
+    );
+    assert.equal(saved.whatsappCommunityUrl, "https://chat.whatsapp.com/ObsidraxVIP99");
+    assert.equal(saved.whatsappCommunityTitle, "Join OBSIDRAX VIP");
+    assert.equal(saved.whatsappCommunitySubtitle, "Daily promo codes & payout proof updates.");
+    assert.equal(saved.whatsappCommunityEnabled, true);
+
+    const fetched = await Store.getSettings();
+    assert.equal(fetched.whatsappCommunityUrl, "https://chat.whatsapp.com/ObsidraxVIP99");
+  } finally {
+    await Store.updateSettings(
+      {
+        whatsappCommunityUrl: "",
+        whatsappCommunityTitle: DEFAULT_WHATSAPP_TITLE,
+        whatsappCommunitySubtitle: DEFAULT_WHATSAPP_SUBTITLE,
+        whatsappCommunityEnabled: true,
+      },
+      { name: "Owner", role: "owner" }
+    );
+  }
 });

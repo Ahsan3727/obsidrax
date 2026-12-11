@@ -99,6 +99,11 @@ export async function GET() {
       minWithdrawPkr: settings.minWithdrawPkr,
       depositFeePct: settings.depositFeePct,
       signupBonusPkr: settings.signupBonusPkr,
+      whatsappCommunityUrl: settings.whatsappCommunityEnabled ? settings.whatsappCommunityUrl : "",
+      whatsappCommunityTitle: settings.whatsappCommunityTitle,
+      whatsappCommunitySubtitle: settings.whatsappCommunitySubtitle,
+      whatsappCommunityEnabled:
+        Boolean(settings.whatsappCommunityEnabled) && Boolean(settings.whatsappCommunityUrl),
     },
     depositAccounts: settings.depositAccounts.filter((a) => a.enabled),
     announcements,

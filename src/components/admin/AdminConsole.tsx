@@ -63,6 +63,7 @@ import {
   SupportSection,
   TransactionsSection,
   UsersSection,
+  type SettingsTab,
 } from "./AdminSections";
 
 type AdminRoute =
@@ -138,6 +139,7 @@ export function AdminConsole({
 }) {
   const { pushToast } = useToast();
   const [route, setRoute] = useState<AdminRoute>("dashboard");
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>("general");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -604,6 +606,18 @@ export function AdminConsole({
                           Announcements
                         </button>
                       )}
+                      {can(actor.role, "settings") && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSettingsInitialTab("community");
+                            setRoute("settings");
+                          }}
+                          className="rounded-xl border border-emerald-500/40 bg-[var(--ok-bg)] px-3 py-2 text-xs font-bold text-[var(--ok-t)]"
+                        >
+                          WhatsApp Community
+                        </button>
+                      )}
                     </div>
                   </section>
                 </div>
@@ -683,6 +697,28 @@ export function AdminConsole({
                         <dd className="mt-1 font-extrabold">
                           {settings.maintenanceMode ? "Enabled" : "Live"}
                         </dd>
+                      </div>
+                      <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--light)] p-3">
+                        <div className="min-w-0">
+                          <dt className="text-[var(--gray)]">WhatsApp Community</dt>
+                          <dd className="mt-1 truncate font-extrabold">
+                            {settings.whatsappCommunityEnabled && settings.whatsappCommunityUrl
+                              ? settings.whatsappCommunityUrl
+                              : "Not linked yet"}
+                          </dd>
+                        </div>
+                        {can(actor.role, "settings") && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSettingsInitialTab("community");
+                              setRoute("settings");
+                            }}
+                            className="shrink-0 rounded-lg bg-[var(--primary)] px-2.5 py-1 text-[11px] font-bold text-[var(--on-primary)]"
+                          >
+                            {settings.whatsappCommunityUrl ? "Edit Link" : "Set Link"}
+                          </button>
+                        )}
                       </div>
                     </dl>
                   )}
@@ -899,6 +935,7 @@ export function AdminConsole({
               settings={settings}
               team={team}
               actorRole={actor.role}
+              initialTab={settingsInitialTab}
               onRefresh={loadAll}
             />
           )}

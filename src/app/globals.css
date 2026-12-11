@@ -290,6 +290,20 @@ body {
   animation: moteRise 3s ease-out infinite;
 }
 
+@keyframes parrotStudioFloat {
+  0%,
+  100% {
+    transform: scale(1.01) translateY(0px);
+  }
+  50% {
+    transform: scale(1.055) translateY(-3px);
+  }
+}
+
+.animate-parrot-studio {
+  animation: parrotStudioFloat 6.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

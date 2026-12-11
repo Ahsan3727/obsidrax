@@ -109,7 +109,7 @@ export async function GET() {
     announcements,
     giveaways: openGiveaways,
     tickets,
-    parrotConcepts: settings.parrotTiers.filter((p) => p.enabled !== false),
+    parrotConcepts: settings.parrotTiers,
     networkLevels: settings.networkLevels.filter((l) => l.enabled !== false),
     parrotPositions,
     networkRewards,

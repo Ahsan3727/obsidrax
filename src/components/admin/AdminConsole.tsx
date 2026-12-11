@@ -536,13 +536,16 @@ export function AdminConsole({
                 />
 
                 <div className="flex flex-col gap-5">
-                  <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                  <section
+                    className="animate-dash-in dash-stat-card rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs"
+                    style={{ animationDelay: "180ms" }}
+                  >
                     <h2 className="mb-3 font-extrabold">Needs attention</h2>
                     <div className="flex flex-col gap-2 text-xs">
                       <button
                         type="button"
                         onClick={() => can(actor.role, "tx") && setRoute("transactions")}
-                        className="flex items-center justify-between rounded-xl bg-[var(--light)] px-3.5 py-2.5 text-left font-semibold hover:bg-[var(--tint)]"
+                        className="flex items-center justify-between rounded-xl bg-[var(--light)] px-3.5 py-2.5 text-left font-semibold transition hover:bg-[var(--tint)]"
                       >
                         <span>Pending deposit reviews</span>
                         <Badge variant={pendDeps > 0 ? "wait" : "ok"}>{pendDeps}</Badge>
@@ -550,7 +553,7 @@ export function AdminConsole({
                       <button
                         type="button"
                         onClick={() => can(actor.role, "tx") && setRoute("transactions")}
-                        className="flex items-center justify-between rounded-xl bg-[var(--light)] px-3.5 py-2.5 text-left font-semibold hover:bg-[var(--tint)]"
+                        className="flex items-center justify-between rounded-xl bg-[var(--light)] px-3.5 py-2.5 text-left font-semibold transition hover:bg-[var(--tint)]"
                       >
                         <span>Pending withdrawal payouts</span>
                         <Badge variant={pendWds > 0 ? "wait" : "ok"}>{pendWds}</Badge>
@@ -558,7 +561,7 @@ export function AdminConsole({
                       <button
                         type="button"
                         onClick={() => can(actor.role, "support") && setRoute("support")}
-                        className="flex items-center justify-between rounded-xl bg-[var(--light)] px-3.5 py-2.5 text-left font-semibold hover:bg-[var(--tint)]"
+                        className="flex items-center justify-between rounded-xl bg-[var(--light)] px-3.5 py-2.5 text-left font-semibold transition hover:bg-[var(--tint)]"
                       >
                         <span>Open support tickets</span>
                         <Badge variant={(counts.openTickets ?? 0) > 0 ? "bad" : "ok"}>
@@ -568,14 +571,17 @@ export function AdminConsole({
                     </div>
                   </section>
 
-                  <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                  <section
+                    className="animate-dash-in dash-stat-card rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs"
+                    style={{ animationDelay: "230ms" }}
+                  >
                     <h2 className="mb-3 font-extrabold">Quick actions</h2>
                     <div className="flex flex-wrap gap-2">
                       {can(actor.role, "tx") && (
                         <button
                           type="button"
                           onClick={() => setRoute("transactions")}
-                          className="rounded-xl bg-[var(--primary)] px-3 py-2 text-xs font-bold text-[var(--on-primary)]"
+                          className="rounded-xl bg-[var(--primary)] px-3 py-2 text-xs font-bold text-[var(--on-primary)] transition hover:-translate-y-0.5 hover:bg-[var(--primary-2)]"
                         >
                           Review Transactions
                         </button>
@@ -584,7 +590,7 @@ export function AdminConsole({
                         <button
                           type="button"
                           onClick={() => setRoute("users")}
-                          className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3 py-2 text-xs font-bold"
+                          className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3 py-2 text-xs font-bold transition hover:border-[var(--primary)]"
                         >
                           Manage Users
                         </button>
@@ -593,7 +599,7 @@ export function AdminConsole({
                         <button
                           type="button"
                           onClick={() => setRoute("promos")}
-                          className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3 py-2 text-xs font-bold"
+                          className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3 py-2 text-xs font-bold transition hover:border-[var(--primary)]"
                         >
                           Promo Codes
                         </button>
@@ -602,7 +608,7 @@ export function AdminConsole({
                         <button
                           type="button"
                           onClick={() => setRoute("announcements")}
-                          className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3 py-2 text-xs font-bold"
+                          className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3 py-2 text-xs font-bold transition hover:border-[var(--primary)]"
                         >
                           Announcements
                         </button>
@@ -614,7 +620,7 @@ export function AdminConsole({
                             setSettingsInitialTab("community");
                             setRoute("settings");
                           }}
-                          className="rounded-xl border border-emerald-500/40 bg-[var(--ok-bg)] px-3 py-2 text-xs font-bold text-[var(--ok-t)]"
+                          className="rounded-xl border border-emerald-500/40 bg-[var(--ok-bg)] px-3 py-2 text-xs font-bold text-[var(--ok-t)] transition hover:-translate-y-0.5"
                         >
                           WhatsApp Community
                         </button>
@@ -625,7 +631,10 @@ export function AdminConsole({
               </div>
 
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <section
+                  className="animate-dash-in dash-stat-card rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs"
+                  style={{ animationDelay: "280ms" }}
+                >
                   <div className="mb-3 flex items-center justify-between">
                     <h2 className="font-extrabold">Recent activity</h2>
                     {can(actor.role, "audit") && (
@@ -660,7 +669,10 @@ export function AdminConsole({
                   )}
                 </section>
 
-                <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <section
+                  className="animate-dash-in dash-stat-card rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs"
+                  style={{ animationDelay: "330ms" }}
+                >
                   <div className="mb-3 flex items-center justify-between">
                     <h2 className="font-extrabold">Platform settings</h2>
                     {can(actor.role, "settings") && (
@@ -729,7 +741,7 @@ export function AdminConsole({
           )}
 
           {route === "analytics" && (
-            <div className="flex flex-col gap-5">
+            <div className="animate-dash-in flex flex-col gap-5">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <h1 className="text-2xl font-extrabold tracking-tight">Analytics</h1>
@@ -743,10 +755,10 @@ export function AdminConsole({
                       key={d}
                       type="button"
                       onClick={() => setAnaDays(d)}
-                      className={`rounded-lg px-3 py-1 text-xs font-extrabold ${
+                      className={`rounded-lg px-3 py-1 text-xs font-extrabold transition ${
                         anaDays === d
-                          ? "bg-[var(--primary)] text-[var(--on-primary)]"
-                          : "text-[var(--gray)]"
+                          ? "bg-[var(--primary)] text-[var(--on-primary)] shadow-xs"
+                          : "text-[var(--gray)] hover:text-[var(--text)]"
                       }`}
                     >
                       {d}d
@@ -779,7 +791,7 @@ export function AdminConsole({
                   </section>
                 )}
 
-                <section className="flex flex-col gap-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <section className="animate-dash-in dash-stat-card flex flex-col gap-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs">
                   <div>
                     <h2 className="text-base font-extrabold">Request outcomes</h2>
                     <p className="text-xs text-[var(--gray)]">Deposits, withdrawals &amp; support</p>
@@ -821,7 +833,10 @@ export function AdminConsole({
                 />
               </div>
 
-              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+              <section
+                className="animate-dash-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs"
+                style={{ animationDelay: "180ms" }}
+              >
                 <h2 className="mb-3 text-base font-extrabold">Top depositors</h2>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
@@ -842,7 +857,7 @@ export function AdminConsole({
                         </tr>
                       ) : (
                         topDepositors.map(({ user, w }) => (
-                          <tr key={user.id} className="border-t border-[var(--border)]">
+                          <tr key={user.id} className="border-t border-[var(--border)] transition-colors hover:bg-[var(--light)]/40">
                             <td className="py-2.5 pr-4 font-bold">
                               {user.name} <span className="font-normal text-[var(--gray)]">@{user.username}</span>
                             </td>
@@ -945,14 +960,14 @@ export function AdminConsole({
 
       {paletteOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-24"
+          className="animate-fade-in fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-24 backdrop-blur-xs"
           onClick={() => setPaletteOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Command palette"
-            className="w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-2xl"
+            className="animate-dash-in w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-3">

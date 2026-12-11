@@ -195,7 +195,7 @@ export function UsersSection({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="animate-dash-in flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">Users</h1>
@@ -205,7 +205,7 @@ export function UsersSection({
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] shadow-xs transition hover:-translate-y-0.5 hover:bg-[var(--primary-2)]"
           >
             <UserPlus className="h-4 w-4" /> Add user
           </button>
@@ -218,7 +218,7 @@ export function UsersSection({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search name, username, email or ID..."
-          className="h-10 min-w-[240px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm outline-none focus:border-[var(--primary)]"
+          className="h-10 min-w-[240px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm outline-none transition focus:border-[var(--primary)]"
         />
         <div className="flex flex-wrap gap-1.5">
           {["", "active", "unverified", "suspended"].map((st) => (
@@ -226,10 +226,10 @@ export function UsersSection({
               key={st || "all"}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`h-9 rounded-full border px-3 text-xs font-bold ${
+              className={`h-9 rounded-full border px-3 text-xs font-bold transition ${
                 statusFilter === st
-                  ? "border-[var(--primary)] bg-[var(--tint)] text-[var(--primary)]"
-                  : "border-[var(--border)] bg-[var(--card)] text-[var(--gray)]"
+                  ? "border-[var(--primary)] bg-[var(--tint)] text-[var(--primary)] shadow-xs"
+                  : "border-[var(--border)] bg-[var(--card)] text-[var(--gray)] hover:border-[var(--primary)]/50"
               }`}
             >
               {st ? st.charAt(0).toUpperCase() + st.slice(1) : "All"}
@@ -239,7 +239,7 @@ export function UsersSection({
       </div>
 
       {canEdit && selected.size > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--primary)] bg-[var(--tint)] px-4 py-2.5 text-xs font-bold">
+        <div className="animate-dash-in flex flex-wrap items-center gap-2 rounded-xl border border-[var(--primary)] bg-[var(--tint)] px-4 py-2.5 text-xs font-bold">
           <span className="mr-auto">{selected.size} selected</span>
           <button
             type="button"
@@ -272,7 +272,7 @@ export function UsersSection({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-[var(--light)] text-xs uppercase text-[var(--gray)]">
@@ -726,7 +726,7 @@ export function PromosSection({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="animate-dash-in flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight">Promo codes</h1>
         <p className="text-sm text-[var(--gray)]">
@@ -734,7 +734,7 @@ export function PromosSection({
         </p>
       </div>
 
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+      <section className="dash-stat-card rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-xs">
         <h2 className="mb-3 text-sm font-extrabold">Test a promo code for a member</h2>
         <form onSubmit={handleTest} className="grid grid-cols-1 gap-3 sm:grid-cols-4 sm:items-end">
           <div>
@@ -792,7 +792,7 @@ export function PromosSection({
 
       <form
         onSubmit={handleCreate}
-        className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-2 lg:grid-cols-5 sm:items-end"
+        className="animate-dash-in grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-xs sm:grid-cols-2 lg:grid-cols-5 sm:items-end"
       >
         <div>
           <label className="mb-1 block text-xs font-bold">Code *</label>
@@ -919,10 +919,11 @@ export function PromosSection({
       </form>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {promos.map((p) => (
+        {promos.map((p, idx) => (
           <article
             key={p.id}
-            className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"
+            style={{ animationDelay: `${Math.min(idx, 8) * 50}ms` }}
+            className="animate-dash-in dash-stat-card flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-xs"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
@@ -985,7 +986,7 @@ export function PromosSection({
         ))}
       </div>
 
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+      <section className="animate-dash-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-xs">
         <h2 className="mb-3 text-sm font-extrabold">Recent Promo Credits Added to Member Balances ({redemptions.length})</h2>
         {redemptions.length === 0 ? (
           <p className="text-xs text-[var(--gray)]">No promo redemptions recorded yet.</p>
@@ -1003,7 +1004,7 @@ export function PromosSection({
               </thead>
               <tbody>
                 {redemptions.slice(0, 30).map((r) => (
-                  <tr key={r.id} className="border-t border-[var(--border)]">
+                  <tr key={r.id} className="border-t border-[var(--border)] transition-colors hover:bg-[var(--light)]/40">
                     <td className="px-3 py-2 text-[var(--gray)]">
                       {new Date(r.createdAt).toLocaleString("en-GB")}
                     </td>
@@ -1226,7 +1227,7 @@ export function GiveawaysSection({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="animate-dash-in flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight">Giveaways &amp; Deposit Draws</h1>
         <p className="text-sm text-[var(--gray)]">
@@ -1234,13 +1235,13 @@ export function GiveawaysSection({
         </p>
       </div>
 
-      <div className="rounded-xl bg-[var(--info-bg)] p-3.5 text-sm">
+      <div className="rounded-xl border border-[var(--primary)]/20 bg-[var(--info-bg)] p-3.5 text-sm shadow-xs">
         <b>Atomic ledger accounting:</b> Paid wallet entries debit safely in MongoDB transactions, cash prizes auto-credit winner wallets on draw, and <b>Cancel &amp; Refund</b> restores all unrefunded paid tickets atomically. Winners are drawn server-side with <code>crypto.randomInt</code>.
       </div>
 
       <form
         onSubmit={handleCreate}
-        className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 sm:grid-cols-2 lg:grid-cols-4 sm:items-end"
+        className="animate-dash-in grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-xs sm:grid-cols-2 lg:grid-cols-4 sm:items-end"
       >
         <div className="lg:col-span-2">
           <label className="mb-1 block text-xs font-bold">Giveaway Title *</label>
@@ -1412,10 +1413,11 @@ export function GiveawaysSection({
       </form>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {giveaways.map((g) => (
+        {giveaways.map((g, idx) => (
           <article
             key={g.id}
-            className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+            style={{ animationDelay: `${Math.min(idx, 6) * 55}ms` }}
+            className="animate-dash-in dash-stat-card flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -1585,7 +1587,7 @@ export function AnnouncementsSection({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="animate-dash-in flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight">Announcements</h1>
         <p className="text-sm text-[var(--gray)]">Publish and pin notices shown on member dashboards.</p>
@@ -1594,7 +1596,7 @@ export function AnnouncementsSection({
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <form
           onSubmit={handlePublish}
-          className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+          className="dash-stat-card flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs"
         >
           <h2 className="text-base font-extrabold">Compose Announcement</h2>
           <input
@@ -1630,13 +1632,13 @@ export function AnnouncementsSection({
           </div>
           <button
             type="submit"
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] transition hover:-translate-y-0.5 hover:bg-[var(--primary-2)]"
           >
             <Send className="h-4 w-4" /> Publish
           </button>
         </form>
 
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+        <section className="dash-stat-card rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs">
           <h2 className="text-base font-extrabold">Live Member Preview</h2>
           <div className="mt-3 rounded-xl border border-[var(--border)] border-l-4 border-l-[var(--primary)] bg-[var(--light)] p-4">
             <div className="font-extrabold">{title || "Your title appears here"}</div>
@@ -1651,10 +1653,11 @@ export function AnnouncementsSection({
       </div>
 
       <div className="flex flex-col gap-3">
-        {announcements.map((a) => (
+        {announcements.map((a, idx) => (
           <div
             key={a.id}
-            className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"
+            style={{ animationDelay: `${Math.min(idx, 8) * 45}ms` }}
+            className="animate-dash-in dash-stat-card flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-xs"
           >
             <div>
               <div className="flex items-center gap-2">
@@ -1745,7 +1748,7 @@ export function SupportSection({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="animate-dash-in flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">Support tickets</h1>
@@ -1757,10 +1760,10 @@ export function SupportSection({
               key={st || "all"}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`h-9 rounded-full border px-3 text-xs font-bold ${
+              className={`h-9 rounded-full border px-3 text-xs font-bold transition ${
                 statusFilter === st
-                  ? "border-[var(--primary)] bg-[var(--tint)] text-[var(--primary)]"
-                  : "border-[var(--border)] bg-[var(--card)] text-[var(--gray)]"
+                  ? "border-[var(--primary)] bg-[var(--tint)] text-[var(--primary)] shadow-xs"
+                  : "border-[var(--border)] bg-[var(--card)] text-[var(--gray)] hover:border-[var(--primary)]/50"
               }`}
             >
               {st || "All"}
@@ -1770,14 +1773,14 @@ export function SupportSection({
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]">
-        <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2">
+        <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-xs">
           {visibleTickets.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setSelectedId(t.id)}
               className={`rounded-xl p-3 text-left transition ${
-                current?.id === t.id ? "bg-[var(--tint)]" : "hover:bg-[var(--light)]"
+                current?.id === t.id ? "bg-[var(--tint)] shadow-xs" : "hover:bg-[var(--light)]"
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -1794,7 +1797,7 @@ export function SupportSection({
         </div>
 
         {current ? (
-          <div className="flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+          <div key={current.id} className="animate-dash-in flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] p-4">
               <div>
                 <h2 className="font-extrabold">{current.subject}</h2>
@@ -2034,7 +2037,7 @@ export function SettingsSection({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="animate-dash-in flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight">Settings</h1>
         <p className="text-sm text-[var(--gray)]">Platform configuration, security, 2FA, and team RBAC.</p>
@@ -2056,10 +2059,10 @@ export function SettingsSection({
             key={k}
             type="button"
             onClick={() => setTab(k)}
-            className={`h-9 rounded-xl border px-3.5 text-xs font-bold ${
+            className={`h-9 rounded-xl border px-3.5 text-xs font-bold transition ${
               tab === k
-                ? "border-[var(--primary)] bg-[var(--tint)] text-[var(--primary)]"
-                : "border-[var(--border)] bg-[var(--card)] text-[var(--gray)]"
+                ? "border-[var(--primary)] bg-[var(--tint)] text-[var(--primary)] shadow-xs"
+                : "border-[var(--border)] bg-[var(--card)] text-[var(--gray)] hover:border-[var(--primary)]/50"
             }`}
           >
             {label}
@@ -2067,6 +2070,7 @@ export function SettingsSection({
         ))}
       </div>
 
+      <div key={tab} className="animate-dash-in flex flex-col gap-5">
       {tab === "community" && (() => {
         const waCheck = normalizeWhatsappCommunityUrl(waUrl);
         const validWaUrl = waCheck.ok ? waCheck.url : "";
@@ -2741,13 +2745,14 @@ export function SettingsSection({
             <button
               type="button"
               onClick={exportPlatformJson}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)]"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] transition hover:bg-[var(--primary-2)]"
             >
               <Download className="h-4 w-4" /> Export JSON
             </button>
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 }
@@ -2776,7 +2781,7 @@ export function AuditSection({ logs }: { logs: AuditLogDTO[] }) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="animate-dash-in flex flex-col gap-4">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight">Audit log</h1>
         <p className="text-sm text-[var(--gray)]">Immutable operational trail across admin &amp; auth events.</p>
@@ -2787,18 +2792,18 @@ export function AuditSection({ logs }: { logs: AuditLogDTO[] }) {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Search audit log..."
-          className="h-10 min-w-[240px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm"
+          className="h-10 min-w-[240px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm outline-none transition focus:border-[var(--primary)]"
         />
         <button
           type="button"
           onClick={exportCsv}
-          className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 text-sm font-bold hover:bg-[var(--light)]"
+          className="h-10 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 text-sm font-bold transition hover:bg-[var(--light)]"
         >
           Export CSV
         </button>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-[var(--light)] text-xs uppercase text-[var(--gray)]">
@@ -2812,7 +2817,7 @@ export function AuditSection({ logs }: { logs: AuditLogDTO[] }) {
             </thead>
             <tbody>
               {rows.map((l) => (
-                <tr key={l.id} className="border-t border-[var(--border)]">
+                <tr key={l.id} className="border-t border-[var(--border)] transition-colors hover:bg-[var(--light)]/40">
                   <td className="px-4 py-2.5 text-xs text-[var(--gray)]">
                     {new Date(l.createdAt).toLocaleString("en-GB")}
                   </td>
@@ -3023,7 +3028,7 @@ export function TransactionsSection({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="animate-dash-in flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight">Transactions</h1>
         <p className="text-sm text-[var(--gray)]">
@@ -3037,10 +3042,11 @@ export function TransactionsSection({
           ["Pending withdrawals", String(pendWdCount)],
           ["Approved deposits", formatPkr(approvedDepTotal)],
           ["Settled withdrawals", formatPkr(approvedWdTotal)],
-        ].map(([label, val]) => (
+        ].map(([label, val], idx) => (
           <div
             key={label}
-            className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"
+            style={{ animationDelay: `${idx * 50}ms` }}
+            className="animate-dash-in dash-stat-card rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-xs"
           >
             <div className="text-xl font-extrabold tabular-nums">{val}</div>
             <div className="text-xs font-semibold text-[var(--gray)]">{label}</div>
@@ -3101,8 +3107,8 @@ export function TransactionsSection({
       </div>
 
       {tab === "dep" && (
-        <div className="flex flex-col gap-4">
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
+        <div className="animate-dash-in flex flex-col gap-4">
+          <section className="dash-stat-card rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-extrabold">Deposit Receiving Accounts &amp; Limits</h2>
@@ -3365,7 +3371,7 @@ export function TransactionsSection({
       )}
 
       {tab === "wd" && (
-        <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+        <div className="animate-dash-in overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-xs">
           <table className="w-full text-left text-sm">
             <thead className="bg-[var(--light)] text-xs font-extrabold uppercase text-[var(--gray)]">
               <tr>
@@ -3433,7 +3439,7 @@ export function TransactionsSection({
       )}
 
       {tab === "ledger" && (
-        <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+        <div className="animate-dash-in overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-xs">
           <table className="w-full text-left text-sm">
             <thead className="bg-[var(--light)] text-xs font-extrabold uppercase text-[var(--gray)]">
               <tr>
@@ -3447,7 +3453,7 @@ export function TransactionsSection({
             </thead>
             <tbody>
               {filteredLedger.map((e) => (
-                <tr key={e.id} className="border-t border-[var(--border)] text-xs">
+                <tr key={e.id} className="border-t border-[var(--border)] text-xs transition-colors hover:bg-[var(--light)]/40">
                   <td className="px-4 py-3 text-[var(--gray)]">
                     {new Date(e.createdAt).toLocaleString("en-GB")}
                   </td>

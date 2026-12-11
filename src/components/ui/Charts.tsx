@@ -47,7 +47,7 @@ export function GroupedBarChart({
   const maxVal = Math.max(...series.flatMap((s) => s.values), 1);
 
   return (
-    <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+    <section className="animate-dash-in dash-stat-card rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-extrabold">{title}</h2>
@@ -84,8 +84,12 @@ export function GroupedBarChart({
                     <div
                       key={s.name}
                       title={`${lab} · ${s.name}: ${v}`}
-                      style={{ height: `${pct}%`, backgroundColor: s.color }}
-                      className="w-full max-w-[20px] rounded-t-md transition-all"
+                      style={{
+                        height: `${pct}%`,
+                        backgroundColor: s.color,
+                        animationDelay: `${idx * 45}ms`,
+                      }}
+                      className="animate-bar-rise w-full max-w-[20px] rounded-t-md transition-all duration-300 hover:brightness-110"
                     />
                   );
                 })}
@@ -109,7 +113,7 @@ export function GroupedBarChart({
             </thead>
             <tbody>
               {labels.map((lab, idx) => (
-                <tr key={lab} className="border-b border-[var(--border)] last:border-b-0">
+                <tr key={lab} className="border-b border-[var(--border)] transition-colors hover:bg-[var(--light)]/40 last:border-b-0">
                   <td className="py-2 pr-4 font-semibold">{lab}</td>
                   {series.map((s) => (
                     <td key={s.name} className="py-2 pr-4 tabular-nums">
@@ -150,7 +154,7 @@ export function DonutChart({
   let offset = 0;
 
   return (
-    <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+    <section className="animate-dash-in dash-stat-card rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs">
       <div className="mb-4">
         <h2 className="text-base font-extrabold">{title}</h2>
         <p className="text-xs text-[var(--gray)]">{subtitle}</p>
@@ -174,6 +178,7 @@ export function DonutChart({
                     strokeWidth="22"
                     strokeDasharray={`${Math.max(len - gap, 0).toFixed(2)} ${circ.toFixed(2)}`}
                     strokeDashoffset={(-offset).toFixed(2)}
+                    className="transition-all duration-700"
                   />
                 ) : null;
               offset += len;
@@ -224,7 +229,7 @@ export function OutcomeStack({
               key={s.label}
               title={`${s.label}: ${s.value}`}
               style={{ flex: s.value, backgroundColor: s.color }}
-              className="h-full min-w-[4px]"
+              className="animate-bar-reveal h-full min-w-[4px] transition-all duration-700"
             />
           ) : null
         )}

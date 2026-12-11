@@ -1,7 +1,24 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, Coins, Copy, Pencil, Plus, RotateCcw, Save, Trash2, Users, X } from "lucide-react";
+import {
+  Check,
+  Coins,
+  Copy,
+  ExternalLink,
+  Link2,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Save,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Users,
+  X,
+  Zap,
+} from "lucide-react";
 import { useToast } from "@/components/Providers";
 import { Badge } from "@/components/ui/Badge";
 import { NETWORK_LEVELS, formatPkr, type NetworkLevelConcept } from "@/lib/reference";
@@ -29,12 +46,19 @@ export function TeamNetworkView({
   onSaved?: () => void;
 }) {
   const { pushToast } = useToast();
-  const [copied, setCopied] = useState(false);
+  const [copiedMode, setCopiedMode] = useState<"none" | "link" | "code" | "invite_msg">("none");
+  const [origin, setOrigin] = useState("https://obsidrax.store");
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<NetworkLevelConcept[]>(levels);
   const [saving, setSaving] = useState(false);
   const [selectedLevelNum, setSelectedLevelNum] = useState<number>(1);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location?.origin) {
+      setOrigin(window.location.origin);
+    }
+  }, []);
 
   useEffect(() => {
     setDraft(levels.map((l) => ({ ...l, enabled: l.enabled !== false })));
@@ -59,12 +83,47 @@ export function TeamNetworkView({
         .reduce((acc, l) => acc + (Number(l.sampleRatePct) || 0), 0) * 100
     ) / 100;
 
-  function copyLink() {
-    if (!referralCode || typeof window === "undefined") return;
-    const url = `${window.location.origin}/signup?ref=${encodeURIComponent(referralCode)}`;
-    navigator.clipboard.writeText(url).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+  const inviteUrl = referralCode ? `${origin}/signup?ref=${encodeURIComponent(referralCode)}` : "";
+
+  async function copyValue(mode: "link" | "code" | "invite_msg") {
+    if (!referralCode) return;
+    const text =
+      mode === "code"
+        ? referralCode
+        : mode === "invite_msg"
+          ? `Join my OBSIDRAX team using my official invite link: ${inviteUrl}`
+          : inviteUrl;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMode(mode);
+      pushToast(
+        mode === "code"
+          ? `Invite code ${referralCode} copied!`
+          : mode === "invite_msg"
+            ? "Ready-to-share invite message copied!"
+            : "Full invite link copied!"
+      );
+      setTimeout(() => setCopiedMode("none"), 2000);
+    } catch {
+      pushToast("Could not access clipboard — copy manually from the box.", "err");
+    }
+  }
+
+  async function shareInvite() {
+    if (!inviteUrl) return;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: "Join my OBSIDRAX Team Network",
+          text: `Register on OBSIDRAX with my invite code ${referralCode}:`,
+          url: inviteUrl,
+        });
+        return;
+      } catch {
+        // Fallback to copy if share dialog dismissed or unsupported
+      }
+    }
+    await copyValue("link");
   }
 
   function addLevel() {
@@ -260,34 +319,179 @@ export function TeamNetworkView({
       )}
 
       {referralCode && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-extrabold uppercase text-[var(--gray)]">Your Invite Code</span>
-              {teamSummary && (
-                <Badge variant={teamSummary.isQualifiedSponsor ? "ok" : "wait"}>
-                  {teamSummary.isQualifiedSponsor
-                    ? "Qualified for Commissions"
-                    : "Requires Active Deposit / Parrot to Earn"}
-                </Badge>
-              )}
+        <section
+          aria-label="Referral Invite Link Portal"
+          className="animate-dash-in relative overflow-hidden rounded-3xl border border-indigo-400/35 bg-gradient-to-br from-[#0e1230] via-[#261759] to-[#112a46] p-5 text-white shadow-[0_22px_55px_-16px_rgba(99,102,241,0.45)] sm:p-7"
+        >
+          {/* Top animated shimmer border */}
+          <div
+            aria-hidden="true"
+            className="animate-bar-shimmer pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-400 via-indigo-400 to-fuchsia-400"
+          />
+
+          {/* Ambient floating orbs */}
+          <div
+            aria-hidden="true"
+            className="animate-orb pointer-events-none absolute -left-12 -top-14 h-48 w-48 rounded-full bg-indigo-500/25 blur-2xl"
+          />
+          <div
+            aria-hidden="true"
+            className="animate-orb pointer-events-none absolute -bottom-16 right-8 h-52 w-52 rounded-full bg-fuchsia-500/20 blur-2xl"
+            style={{ animationDelay: "-3.5s" }}
+          />
+
+          <div className="relative z-10 grid grid-cols-1 gap-6 lg:grid-cols-[1.35fr_0.9fr] lg:items-center">
+            {/* Left: Full Link Display + Interactive Copy Controls */}
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-300/35 bg-cyan-400/15 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-cyan-200">
+                  <Sparkles className="h-3.5 w-3.5" /> Your Referral Portal
+                </span>
+                {teamSummary && (
+                  <Badge variant={teamSummary.isQualifiedSponsor ? "ok" : "wait"}>
+                    {teamSummary.isQualifiedSponsor
+                      ? "Qualified for Commissions"
+                      : "Requires Active Deposit / Parrot to Earn"}
+                  </Badge>
+                )}
+              </div>
+
+              <div>
+                <h2 className="text-xl font-extrabold tracking-tight sm:text-2xl">
+                  Share Your Direct Invite Link
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-indigo-100/80 sm:text-sm">
+                  Every member who signs up through your unique link joins your{" "}
+                  <b className="text-white">Level 01</b> frontline and unlocks up to{" "}
+                  <b className="text-cyan-300">{activeLevels.length} tiers</b> of automated team commissions.
+                </p>
+              </div>
+
+              {/* Visible URL Terminal + Inline Copy */}
+              <div className="rounded-2xl border border-white/15 bg-black/30 p-3 backdrop-blur-md">
+                <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-indigo-200/80">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Link2 className="h-3.5 w-3.5 text-cyan-300" /> Personal Invite Link
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-emerald-300">
+                    <ShieldCheck className="h-3 w-3" /> Auto-tracked
+                  </span>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    readOnly
+                    aria-label="Your referral invite link"
+                    value={inviteUrl}
+                    onClick={(e) => e.currentTarget.select()}
+                    className="h-10 flex-1 rounded-xl border border-white/15 bg-white/10 px-3 font-mono text-xs font-semibold text-cyan-100 outline-none selection:bg-cyan-400 selection:text-slate-950"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => copyValue("link")}
+                    className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-xs font-extrabold transition ${
+                      copiedMode === "link"
+                        ? "bg-emerald-400 text-slate-950 shadow-[0_0_24px_rgba(52,211,153,0.6)]"
+                        : "bg-gradient-to-r from-cyan-400 to-indigo-400 text-slate-950 shadow-[0_8px_24px_rgba(56,189,248,0.35)] hover:-translate-y-0.5 hover:brightness-110"
+                    }`}
+                  >
+                    {copiedMode === "link" ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    {copiedMode === "link" ? "Link Copied!" : "Copy Invite Link"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Secondary Copy Code / Share / Copy Message Bar */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => copyValue("code")}
+                  className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-extrabold text-white backdrop-blur-xs transition hover:bg-white/20"
+                >
+                  {copiedMode === "code" ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-300" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-cyan-300" />
+                  )}
+                  Code: <span className="font-mono tracking-wider text-cyan-200">{referralCode}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => copyValue("invite_msg")}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/20"
+                >
+                  {copiedMode === "invite_msg" ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-300" />
+                  ) : (
+                    <Zap className="h-3.5 w-3.5 text-amber-300" />
+                  )}
+                  {copiedMode === "invite_msg" ? "Message Copied!" : "Copy Share Text"}
+                </button>
+                <button
+                  type="button"
+                  onClick={shareInvite}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/20"
+                >
+                  <Share2 className="h-3.5 w-3.5 text-fuchsia-300" /> Share
+                </button>
+                <a
+                  href={`/signup?ref=${encodeURIComponent(referralCode)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/15 px-3 text-xs font-semibold text-indigo-100/85 transition hover:bg-white/10 hover:text-white"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" /> Preview
+                </a>
+              </div>
             </div>
-            <div className="mt-1 text-xl font-extrabold tracking-wider text-[var(--primary)]">
-              {referralCode}
-            </div>
-            <div className="text-xs text-[var(--gray)]">
-              Direct invites: <b>{referrals?.length ?? 0}</b> · Total network team:{" "}
-              <b>{teamSummary?.totalTeamMembers ?? (referrals?.length ?? 0)}</b>
+
+            {/* Right: Animated Network Ripple Constellation Card */}
+            <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-white/15 bg-white/5 p-5 backdrop-blur-md">
+              <div className="relative grid h-36 w-36 place-items-center" aria-hidden="true">
+                <span className="animate-net-ripple absolute inset-2 rounded-full border border-cyan-300/45" />
+                <span
+                  className="animate-net-ripple absolute inset-2 rounded-full border border-fuchsia-300/40"
+                  style={{ animationDelay: "-1.4s" }}
+                />
+                <div className="absolute inset-4 rounded-full border border-dashed border-white/20" />
+
+                {/* Orbiting Downline Nodes */}
+                <span className="absolute -top-0.5 left-1/2 -translate-x-1/2 rounded-full border border-cyan-300/50 bg-[#0f1f3f] px-2 py-0.5 text-[10px] font-extrabold text-cyan-200 shadow-md">
+                  L01 · {activeLevels[0]?.sampleRatePct ?? 0}%
+                </span>
+                <span className="absolute bottom-1 left-0 rounded-full border border-indigo-300/50 bg-[#1a1848] px-2 py-0.5 text-[10px] font-extrabold text-indigo-200 shadow-md">
+                  L02 · {activeLevels[1]?.sampleRatePct ?? 0}%
+                </span>
+                <span className="absolute bottom-1 right-0 rounded-full border border-fuchsia-300/50 bg-[#2c1545] px-2 py-0.5 text-[10px] font-extrabold text-fuchsia-200 shadow-md">
+                  L03+
+                </span>
+
+                {/* Center YOU node */}
+                <div className="relative grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-cyan-400 via-indigo-500 to-fuchsia-500 text-center shadow-[0_0_28px_rgba(99,102,241,0.7)] ring-2 ring-white/30">
+                  <div>
+                    <div className="text-[10px] font-extrabold uppercase opacity-90">YOU</div>
+                    <div className="text-xs font-extrabold tabular-nums">
+                      {teamSummary?.totalTeamMembers ?? (referrals?.length ?? 0)} Team
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid w-full grid-cols-2 gap-2 text-center text-xs">
+                <div className="rounded-xl border border-white/10 bg-black/25 px-3 py-2">
+                  <div className="text-base font-extrabold text-cyan-300 tabular-nums">
+                    {referrals?.length ?? 0}
+                  </div>
+                  <div className="text-[11px] text-indigo-100/75">Direct Level 01</div>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-black/25 px-3 py-2">
+                  <div className="text-base font-extrabold text-fuchsia-300 tabular-nums">
+                    {teamSummary?.totalTeamMembers ?? (referrals?.length ?? 0)}
+                  </div>
+                  <div className="text-[11px] text-indigo-100/75">Full Downline</div>
+                </div>
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={copyLink}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-xs font-bold text-[var(--on-primary)]"
-          >
-            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            {copied ? "Copied Invite Link" : "Copy Invite Link"}
-          </button>
         </section>
       )}
 
@@ -309,10 +513,11 @@ export function TeamNetworkView({
                   ? "Paused"
                   : "Deposit Approval",
           ],
-        ].map(([label, val]) => (
+        ].map(([label, val], idx) => (
           <div
             key={label}
-            className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-xs"
+            className="animate-dash-in dash-stat-card rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-xs"
+            style={{ animationDelay: `${60 + idx * 55}ms` }}
           >
             <div className="text-xl font-extrabold tabular-nums">{val}</div>
             <div className="text-xs font-medium text-[var(--gray)]">{label}</div>
@@ -320,7 +525,14 @@ export function TeamNetworkView({
         ))}
       </div>
 
-      <section className="rounded-2xl bg-gradient-to-r from-[#243b80] via-[#6941a5] to-[#b23b75] p-6 text-white shadow-md">
+      <section
+        className="animate-dash-in relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#243b80] via-[#6941a5] to-[#b23b75] p-6 text-white shadow-md"
+        style={{ animationDelay: "180ms" }}
+      >
+        <div
+          aria-hidden="true"
+          className="animate-bar-shimmer pointer-events-none absolute inset-x-0 top-0 h-1 opacity-75"
+        />
         <div className="text-xs font-extrabold uppercase tracking-widest opacity-80">
           OBSIDRAX TEAM NETWORK
         </div>
@@ -338,20 +550,31 @@ export function TeamNetworkView({
       </section>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-          <div className="mb-3">
-            <h2 className="text-base font-extrabold">Network tier rates</h2>
-            <p className="text-xs text-[var(--gray)]">Level 01 to Level {String(visibleLevels.length).padStart(2, "0")} breakdown</p>
+        <section
+          className="animate-dash-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+          style={{ animationDelay: "220ms" }}
+        >
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold">Network tier rates</h2>
+              <p className="text-xs text-[var(--gray)]">
+                Level 01 to Level {String(visibleLevels.length).padStart(2, "0")} breakdown · Click a row to inspect downline
+              </p>
+            </div>
           </div>
           <div className="divide-y divide-[var(--border)]">
             {visibleLevels.map((l, idx) => {
-              const lvlStats = teamSummary?.levels[idx];
+              const levelNum = Number(l.level.replace(/\D/g, "")) || idx + 1;
+              const lvlStats = teamSummary?.levels.find((s) => s.levelNumber === levelNum) ?? teamSummary?.levels[idx];
+              const isSelected = selectedLevelNum === levelNum;
               return (
-                <div
+                <button
                   key={l.level}
-                  className={`grid grid-cols-[130px_1fr_56px] items-center gap-3 py-2.5 ${
-                    l.enabled === false ? "opacity-50" : ""
-                  }`}
+                  type="button"
+                  onClick={() => setSelectedLevelNum(levelNum)}
+                  className={`grid w-full grid-cols-[135px_1fr_56px] items-center gap-3 rounded-xl px-2 py-2.5 text-left transition ${
+                    l.enabled === false ? "opacity-50" : "hover:bg-[var(--light)]/70"
+                  } ${isSelected && teamSummary ? "bg-[var(--tint)]/60" : ""}`}
                 >
                   <div>
                     <div className="text-sm font-extrabold">
@@ -363,22 +586,30 @@ export function TeamNetworkView({
                         : l.relationship}
                     </div>
                   </div>
-                  <div className="h-2.5 overflow-hidden rounded-full bg-[var(--light)]">
+                  <div className="relative h-2.5 overflow-hidden rounded-full bg-[var(--light)]">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-pink-500"
-                      style={{ width: `${(l.sampleRatePct / maxRate) * 100}%` }}
-                    />
+                      className="animate-bar-reveal relative h-full rounded-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500"
+                      style={{
+                        width: `${(l.sampleRatePct / maxRate) * 100}%`,
+                        animationDelay: `${idx * 70}ms`,
+                      }}
+                    >
+                      <div className="animate-bar-shimmer absolute inset-0" />
+                    </div>
                   </div>
                   <div className="text-right text-sm font-extrabold tabular-nums">
                     {l.sampleRatePct}%
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
         </section>
 
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+        <section
+          className="animate-dash-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+          style={{ animationDelay: "260ms" }}
+        >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-extrabold">

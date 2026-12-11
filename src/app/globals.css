@@ -180,6 +180,25 @@ body {
   box-shadow: 0 14px 30px -14px rgba(67, 97, 238, 0.32);
 }
 
+@keyframes netRipple {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.45);
+    opacity: 0.12;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+.animate-net-ripple {
+  animation: netRipple 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

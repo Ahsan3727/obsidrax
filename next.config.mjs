@@ -1,5 +1,3 @@
-import type { NextConfig } from "next";
-
 const csp = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
@@ -20,7 +18,8 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
-const nextConfig: NextConfig = {
+/** @type {import('next').NextConfig} */
+const nextConfig = {
   poweredByHeader: false,
   async headers() {
     return [

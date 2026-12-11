@@ -4,11 +4,13 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { signOut } from "next-auth/react";
 import {
+  Activity,
   ArrowDownLeft,
   ArrowUpRight,
   BarChart3,
   Bell,
   Check,
+  ChevronRight,
   Clock,
   Cog,
   Copy,
@@ -23,7 +25,9 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
+  Sparkles,
   Ticket,
+  TrendingUp,
   Trophy,
   Upload,
   Users,
@@ -31,7 +35,7 @@ import {
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
-import { OutcomeStack } from "@/components/ui/Charts";
+import { OutcomeStack, Sparkline } from "@/components/ui/Charts";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { useTheme, useToast } from "@/components/Providers";
 import { ParrotLabView, type ParrotEngineInfo } from "@/components/shared/ParrotLabView";
@@ -39,6 +43,7 @@ import { TeamNetworkView } from "@/components/shared/TeamNetworkView";
 import { TeamRewardsView } from "@/components/shared/TeamRewardsView";
 import { WhatsappCommunityCard } from "@/components/shared/WhatsappCommunityCard";
 import {
+  computeParrotAccrualState,
   formatPkr,
   type DepositAccountConfig,
   type FAQ_ITEMS,
@@ -558,6 +563,53 @@ export function MemberConsole() {
     .filter((l) => l.kind === "promo" || l.kind === "adjustment")
     .reduce((acc, l) => acc + l.amountPaisa, 0);
 
+  const activeParrotList = (data.parrotPositions ?? []).filter((p) => p.status === "active");
+  const parrotClaimablePaisa = activeParrotList.reduce(
+    (sum, p) => sum + computeParrotAccrualState(p).claimablePaisa,
+    0
+  );
+  const parrotAvgProgressPct =
+    activeParrotList.length > 0
+      ? Math.round(
+          activeParrotList.reduce((sum, p) => sum + computeParrotAccrualState(p).progressPct, 0) /
+            activeParrotList.length
+        )
+      : 0;
+  const approvedDepCount = data.deposits.filter((d) => d.status === "approved").length;
+  const pendingDepCount = data.deposits.filter((d) => d.status === "pending").length;
+  const approvedWdCount = data.withdrawals.filter((w) => w.status === "approved").length;
+  const pendingWdCount = data.withdrawals.filter((w) => w.status === "pending").length;
+  const openDrawCount = data.giveaways.filter((g) => g.status === "open").length;
+  const openTicketCount = data.tickets.filter((t) => t.status !== "resolved").length;
+  const totalBonusAndRewardsPaisa =
+    (wallet.totalParrotEarnedPaisa ?? 0) +
+    (wallet.totalNetworkEarnedPaisa ?? 0) +
+    (wallet.totalTeamRewardPaisa ?? 0) +
+    (wallet.totalPromoCreditedPaisa ?? 0) +
+    (wallet.totalWonPaisa ?? 0);
+  const recentBalanceSpark =
+    data.ledger.length >= 2
+      ? [...data.ledger]
+          .slice(0, 8)
+          .reverse()
+          .map((e) => Math.max(0, Math.round(e.balanceAfterPaisa / 100)))
+      : [];
+  const nextMilestone = data.teamRewardSummary?.nextMilestone ?? null;
+  const nextMilestonePct = nextMilestone ? Math.min(100, Math.max(0, nextMilestone.percent)) : 0;
+
+  async function copyMemberInviteLink() {
+    const code = data?.referralCode?.trim();
+    if (!code) return;
+    const shareUrl =
+      typeof window !== "undefined" ? `${window.location.origin}/signup?ref=${code}` : code;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      pushToast("Referral invite link copied!");
+    } catch {
+      pushToast(`Invite code: ${code}`, "info");
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[var(--bg)] pb-20 text-[var(--text)] lg:pb-8">
       {drawerOpen && (
@@ -704,140 +756,570 @@ export function MemberConsole() {
         )}
 
         {tab === "dashboard" && (
-          <div className="animate-rise flex flex-col gap-6">
-            <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#071821] via-[#0c3a44] to-[#081321] p-6 text-white shadow-xl">
+          <div className="flex flex-col gap-5">
+            {/* Top Welcome & Invite Ribbon */}
+            <div className="animate-dash-in flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 shadow-xs">
+              <div className="flex items-center gap-3">
+                <span className="relative flex h-3 w-3 shrink-0" aria-hidden="true">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-500" />
+                </span>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-extrabold">
+                    <span>Welcome, {data.user.name}</span>
+                    <span className="rounded-md bg-[var(--light)] px-2 py-0.5 text-[11px] font-bold text-[var(--gray)]">
+                      @{data.user.username}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--gray)]">
+                    Support hours: {data.settings.supportHours} · Deposit limit PKR{" "}
+                    {data.settings.minDepositPkr.toLocaleString()}–{data.settings.maxDepositPkr.toLocaleString()} · Min withdraw PKR{" "}
+                    {data.settings.minWithdrawPkr.toLocaleString()}
+                  </p>
+                </div>
+              </div>
+
+              {data.referralCode && (
+                <div className="flex items-center gap-2">
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3 py-1.5 text-xs">
+                    <span className="text-[var(--gray)]">Invite Code: </span>
+                    <b className="font-mono tracking-wider text-[var(--primary)]">{data.referralCode}</b>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={copyMemberInviteLink}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[var(--primary)] px-3 text-xs font-bold text-[var(--on-primary)] transition hover:-translate-y-0.5"
+                  >
+                    <Copy className="h-3.5 w-3.5" /> Share Link
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Hero Wallet Command Banner */}
+            <section
+              className="animate-dash-in relative overflow-hidden rounded-3xl border border-teal-400/20 bg-gradient-to-br from-[#071821] via-[#0c3a44] to-[#0b1930] p-6 text-white shadow-2xl"
+              style={{ animationDelay: "50ms" }}
+            >
               <div
                 aria-hidden="true"
-                className="animate-orb pointer-events-none absolute -right-10 -top-12 h-44 w-44 rounded-full bg-teal-400/20 blur-xl"
+                className="animate-bar-shimmer pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-teal-300 via-cyan-400 to-indigo-400 opacity-80"
               />
               <div
                 aria-hidden="true"
-                className="animate-orb pointer-events-none absolute -bottom-10 right-20 h-32 w-32 rounded-full bg-indigo-500/25 blur-xl"
+                className="animate-orb pointer-events-none absolute -right-10 -top-12 h-48 w-48 rounded-full bg-teal-400/20 blur-2xl"
+              />
+              <div
+                aria-hidden="true"
+                className="animate-orb pointer-events-none absolute -bottom-12 right-24 h-36 w-36 rounded-full bg-indigo-500/25 blur-2xl"
                 style={{ animationDelay: "-3s" }}
               />
 
               <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <div className="text-xs font-extrabold uppercase tracking-widest text-teal-300">
-                    All Wallets in PKR
+                  <div className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-widest text-teal-300">
+                    <Sparkles className="h-3.5 w-3.5" /> Primary PKR Wallet
                   </div>
-                  <div className="mt-1 text-3xl font-extrabold tracking-tight tabular-nums sm:text-4xl">
+                  <div className="mt-1.5 text-3xl font-extrabold tracking-tight tabular-nums sm:text-4xl">
                     {formatPkr(wallet.balancePaisa)}
                   </div>
-                  <p className="mt-1 text-xs text-slate-300">
-                    Available balance · {wallet.heldPaisa > 0 ? `${formatPkr(wallet.heldPaisa)} held pending payout` : "Zero funds on hold"}
+                  <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300">
+                    <span>
+                      {wallet.heldPaisa > 0
+                        ? `${formatPkr(wallet.heldPaisa)} held pending payout`
+                        : "Zero funds on hold"}
+                    </span>
+                    <span className="opacity-50">•</span>
+                    <span>
+                      {(wallet.lockedParrotPaisa ?? 0) > 0
+                        ? `${formatPkr(wallet.lockedParrotPaisa ?? 0)} active in Parrot Lab`
+                        : "Lifetime rewards: " + formatPkr(totalBonusAndRewardsPaisa)}
+                    </span>
                   </p>
                 </div>
-                <Badge variant="ok">Active Wallet</Badge>
+
+                <div className="flex flex-col items-end gap-2">
+                  <Badge variant="ok">Active Wallet</Badge>
+                  <span className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-teal-100 backdrop-blur-xs">
+                    {data.settings.depositFeePct}% deposit fee · Min wd PKR{" "}
+                    {data.settings.minWithdrawPkr.toLocaleString()}
+                  </span>
+                </div>
               </div>
 
-              <div className="relative z-10 mt-6 grid grid-cols-3 gap-2.5 sm:max-w-md">
+              <div className="relative z-10 mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:max-w-2xl">
                 <button
                   type="button"
                   onClick={() => setTab("deposit")}
-                  className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs font-extrabold transition hover:bg-white/20"
+                  className="group flex flex-col items-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs font-extrabold backdrop-blur-xs transition duration-200 hover:-translate-y-0.5 hover:border-cyan-300/50 hover:bg-white/20"
                 >
-                  <ArrowDownLeft className="h-5 w-5 text-cyan-300" />
+                  <ArrowDownLeft className="h-5 w-5 text-cyan-300 transition-transform group-hover:scale-110" />
                   Deposit
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab("withdraw")}
-                  className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs font-extrabold transition hover:bg-white/20"
+                  className="group flex flex-col items-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs font-extrabold backdrop-blur-xs transition duration-200 hover:-translate-y-0.5 hover:border-pink-300/50 hover:bg-white/20"
                 >
-                  <ArrowUpRight className="h-5 w-5 text-pink-300" />
+                  <ArrowUpRight className="h-5 w-5 text-pink-300 transition-transform group-hover:scale-110" />
                   Withdraw
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab("parrot-lab")}
-                  className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs font-extrabold transition hover:bg-white/20"
+                  className="group relative flex flex-col items-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs font-extrabold backdrop-blur-xs transition duration-200 hover:-translate-y-0.5 hover:border-amber-300/50 hover:bg-white/20"
                 >
-                  <Feather className="h-5 w-5 text-amber-300" />
+                  {parrotClaimablePaisa > 0 && (
+                    <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-[#071821]" />
+                  )}
+                  <Feather className="h-5 w-5 text-amber-300 transition-transform group-hover:scale-110" />
                   Parrot Lab
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("team-rewards")}
+                  className="group flex flex-col items-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs font-extrabold backdrop-blur-xs transition duration-200 hover:-translate-y-0.5 hover:border-emerald-300/50 hover:bg-white/20"
+                >
+                  <Trophy className="h-5 w-5 text-emerald-300 transition-transform group-hover:scale-110" />
+                  Team Rewards
                 </button>
               </div>
             </section>
 
+            {/* Staggered 6-Card Financial Summary Grid */}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               {[
-                ["Available Balance", formatPkr(wallet.balancePaisa)],
-                ["Pending Hold", formatPkr(wallet.heldPaisa)],
-                ["Approved Deposits", formatPkr(wallet.totalDepositedPaisa)],
-                ["Parrot Earned", formatPkr(wallet.totalParrotEarnedPaisa ?? 0)],
-                ["Network Earned", formatPkr(wallet.totalNetworkEarnedPaisa ?? 0)],
-                ["Total Withdrawn", formatPkr(wallet.totalWithdrawnPaisa)],
-              ].map(([l, v]) => (
-                <div key={l} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
-                  <div className="text-lg font-extrabold tabular-nums">{v}</div>
-                  <div className="text-xs text-[var(--gray)]">{l}</div>
-                </div>
-              ))}
+                {
+                  label: "Available Balance",
+                  value: formatPkr(wallet.balancePaisa),
+                  sub: "Ready to withdraw",
+                  icon: Wallet,
+                  tone: "text-[var(--primary)] bg-[var(--tint)]",
+                  target: "wallets" as MemberTab,
+                },
+                {
+                  label: "Pending Hold",
+                  value: formatPkr(wallet.heldPaisa),
+                  sub: pendingWdCount > 0 ? `${pendingWdCount} payout queued` : "No payouts pending",
+                  icon: Clock,
+                  tone: "text-[var(--wait-t)] bg-[var(--wait-bg)]",
+                  target: "withdraw" as MemberTab,
+                },
+                {
+                  label: "Approved Deposits",
+                  value: formatPkr(wallet.totalDepositedPaisa),
+                  sub: `${approvedDepCount} verified deposit${approvedDepCount === 1 ? "" : "s"}`,
+                  icon: ArrowDownLeft,
+                  tone: "text-[var(--ok-t)] bg-[var(--ok-bg)]",
+                  target: "deposit" as MemberTab,
+                },
+                {
+                  label: "Parrot Earned",
+                  value: formatPkr(wallet.totalParrotEarnedPaisa ?? 0),
+                  sub: `${activeParrotList.length} active parrot${activeParrotList.length === 1 ? "" : "s"}`,
+                  icon: Feather,
+                  tone: "text-amber-500 bg-amber-500/15",
+                  target: "parrot-lab" as MemberTab,
+                },
+                {
+                  label: "Network Earned",
+                  value: formatPkr(wallet.totalNetworkEarnedPaisa ?? 0),
+                  sub: `${data.teamSummary?.totalTeamMembers ?? data.referrals.length} team member${(data.teamSummary?.totalTeamMembers ?? data.referrals.length) === 1 ? "" : "s"}`,
+                  icon: Users,
+                  tone: "text-sky-500 bg-sky-500/15",
+                  target: "team-network" as MemberTab,
+                },
+                {
+                  label: "Total Withdrawn",
+                  value: formatPkr(wallet.totalWithdrawnPaisa),
+                  sub: `${approvedWdCount} paid withdrawal${approvedWdCount === 1 ? "" : "s"}`,
+                  icon: ArrowUpRight,
+                  tone: "text-[var(--bad-t)] bg-[var(--bad-bg)]",
+                  target: "history" as MemberTab,
+                },
+              ].map((card, idx) => {
+                const Icon = card.icon;
+                return (
+                  <button
+                    key={card.label}
+                    type="button"
+                    onClick={() => setTab(card.target)}
+                    className="animate-dash-in dash-stat-card flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 text-left"
+                    style={{ animationDelay: `${100 + idx * 55}ms` }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`grid h-8 w-8 place-items-center rounded-xl ${card.tone}`}>
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <ChevronRight className="h-3.5 w-3.5 text-[var(--gray)] opacity-60" />
+                    </div>
+                    <div className="mt-3">
+                      <div className="text-base font-extrabold tabular-nums sm:text-lg">{card.value}</div>
+                      <div className="text-xs font-bold text-[var(--text)]">{card.label}</div>
+                      <div className="mt-0.5 text-[11px] text-[var(--gray)]">{card.sub}</div>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
-            <WhatsappCommunityCard
-              url={data.settings.whatsappCommunityUrl}
-              title={data.settings.whatsappCommunityTitle}
-              subtitle={data.settings.whatsappCommunitySubtitle}
-              enabled={data.settings.whatsappCommunityEnabled}
-              onCopy={(msg) => pushToast(msg)}
-            />
+            {/* Official WhatsApp Community Card */}
+            <div className="animate-dash-in" style={{ animationDelay: "260ms" }}>
+              <WhatsappCommunityCard
+                url={data.settings.whatsappCommunityUrl}
+                title={data.settings.whatsappCommunityTitle}
+                subtitle={data.settings.whatsappCommunitySubtitle}
+                enabled={data.settings.whatsappCommunityEnabled}
+                onCopy={(msg) => pushToast(msg)}
+              />
+            </div>
 
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-base font-extrabold">Recent activity</h2>
+            {/* Live Progress & Platform Pulse Grid */}
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+              {/* Parrot Lab Yield Snapshot */}
+              <section
+                className="animate-dash-in dash-stat-card flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+                style={{ animationDelay: "300ms" }}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-2 text-sm font-extrabold">
+                      <span className="grid h-8 w-8 place-items-center rounded-xl bg-amber-500/15 text-amber-500">
+                        <Feather className="h-4 w-4" />
+                      </span>
+                      Parrot Lab Snapshot
+                    </h2>
+                    {parrotClaimablePaisa > 0 ? (
+                      <Badge variant="ok">Yield Ready</Badge>
+                    ) : (
+                      <Badge variant="neu">{activeParrotList.length} Active</Badge>
+                    )}
+                  </div>
+
+                  {activeParrotList.length > 0 ? (
+                    <div className="mt-4 space-y-3">
+                      <div className="grid grid-cols-2 gap-2.5 text-xs">
+                        <div className="rounded-xl bg-[var(--light)] p-3">
+                          <div className="text-[var(--gray)]">Staked Principal</div>
+                          <div className="mt-0.5 text-sm font-extrabold tabular-nums">
+                            {formatPkr(
+                              activeParrotList.reduce((acc, p) => acc + p.amountPaisa, 0)
+                            )}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[var(--ok-bg)] p-3">
+                          <div className="text-[var(--ok-t)]">Ready to Collect</div>
+                          <div className="mt-0.5 text-sm font-extrabold text-[var(--ok-t)] tabular-nums">
+                            {formatPkr(parrotClaimablePaisa)}
+                          </div>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="mb-1 flex items-center justify-between text-[11px] font-bold">
+                          <span className="text-[var(--gray)]">Cycle progress (avg)</span>
+                          <span className="tabular-nums">{parrotAvgProgressPct}%</span>
+                        </div>
+                        <div className="relative h-2.5 overflow-hidden rounded-full bg-[var(--light)]">
+                          <div
+                            className="animate-bar-reveal relative h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500"
+                            style={{ width: `${parrotAvgProgressPct}%` }}
+                          >
+                            <div className="animate-bar-shimmer absolute inset-0" />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-4 rounded-xl bg-[var(--light)] p-3.5 text-xs leading-relaxed text-[var(--gray)]">
+                      No active Parrot positions yet. {data.parrotConcepts.length} tiers available starting from{" "}
+                      <b className="text-[var(--text)]">
+                        {data.parrotConcepts[0] ? formatPkr(data.parrotConcepts[0].minPkr * 100) : "PKR 500"}
+                      </b>
+                      .
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setTab("parrot-lab")}
+                  className="mt-4 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--light)] text-xs font-extrabold text-[var(--primary)] transition hover:bg-[var(--tint)]"
+                >
+                  {parrotClaimablePaisa > 0 ? "Collect Yield Now" : "Open Parrot Lab"} →
+                </button>
+              </section>
+
+              {/* Team Network & Milestone Progress */}
+              <section
+                className="animate-dash-in dash-stat-card flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+                style={{ animationDelay: "360ms" }}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-2 text-sm font-extrabold">
+                      <span className="grid h-8 w-8 place-items-center rounded-xl bg-emerald-500/15 text-emerald-500">
+                        <Trophy className="h-4 w-4" />
+                      </span>
+                      Team &amp; Milestone Goal
+                    </h2>
+                    <Badge variant={data.teamSummary?.isQualifiedSponsor ? "ok" : "info"}>
+                      {data.teamSummary?.isQualifiedSponsor ? "Qualified Sponsor" : `${data.referrals.length} Direct`}
+                    </Badge>
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-2 gap-2.5 text-xs">
+                    <div className="rounded-xl bg-[var(--light)] p-3">
+                      <div className="text-[var(--gray)]">Team Investment</div>
+                      <div className="mt-0.5 text-sm font-extrabold tabular-nums">
+                        {formatPkr(data.teamRewardSummary?.totalTeamInvestmentPaisa ?? 0)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-[var(--light)] p-3">
+                      <div className="text-[var(--gray)]">Team Rewards Won</div>
+                      <div className="mt-0.5 text-sm font-extrabold text-[var(--primary)] tabular-nums">
+                        {formatPkr(data.teamRewardSummary?.totalTeamRewardEarnedPaisa ?? 0)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {nextMilestone ? (
+                    <div className="mt-3">
+                      <div className="mb-1 flex items-center justify-between text-[11px] font-bold">
+                        <span className="truncate text-[var(--text)]">
+                          Next: {nextMilestone.icon} {nextMilestone.title}
+                        </span>
+                        <span className="shrink-0 text-[var(--primary)] tabular-nums">{nextMilestonePct}%</span>
+                      </div>
+                      <div className="relative h-2.5 overflow-hidden rounded-full bg-[var(--light)]">
+                        <div
+                          className="animate-bar-reveal relative h-full rounded-full bg-gradient-to-r from-[#4361ee] via-cyan-400 to-emerald-400"
+                          style={{ width: `${nextMilestonePct}%` }}
+                        >
+                          <div className="animate-bar-shimmer absolute inset-0" />
+                        </div>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-[11px] text-[var(--gray)]">
+                        <span>{formatPkr(nextMilestone.remainingPaisa)} remaining</span>
+                        <span className="font-bold text-[var(--ok-t)]">
+                          Reward: {formatPkr(nextMilestone.rewardPaisa)}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-3 rounded-xl bg-[var(--light)] p-3 text-xs text-[var(--gray)]">
+                      Total team network: <b className="text-[var(--text)]">{data.teamSummary?.totalTeamMembers ?? data.referrals.length}</b>{" "}
+                      member{(data.teamSummary?.totalTeamMembers ?? data.referrals.length) === 1 ? "" : "s"}. Grow referrals to earn multi-level rewards.
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setTab("history")}
-                    className="text-xs font-bold text-[var(--primary)]"
+                    onClick={() => setTab("team-network")}
+                    className="inline-flex h-9 items-center justify-center rounded-xl border border-[var(--border)] text-xs font-bold transition hover:bg-[var(--light)]"
                   >
-                    View all →
+                    Network Tree
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("team-rewards")}
+                    className="inline-flex h-9 items-center justify-center rounded-xl bg-[var(--light)] text-xs font-extrabold text-[var(--primary)] transition hover:bg-[var(--tint)]"
+                  >
+                    Milestones →
                   </button>
                 </div>
+              </section>
+
+              {/* Live Account Pulse */}
+              <section
+                className="animate-dash-in dash-stat-card flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+                style={{ animationDelay: "420ms" }}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-2 text-sm font-extrabold">
+                      <span className="grid h-8 w-8 place-items-center rounded-xl bg-[var(--tint)] text-[var(--primary)]">
+                        <Activity className="h-4 w-4" />
+                      </span>
+                      Account Activity Pulse
+                    </h2>
+                    <Badge variant="info">Live</Badge>
+                  </div>
+
+                  <div className="mt-3 divide-y divide-[var(--border)] text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setTab("deposit")}
+                      className="flex w-full items-center justify-between py-2.5 text-left transition hover:text-[var(--primary)]"
+                    >
+                      <span className="text-[var(--gray)]">Pending deposits</span>
+                      <Badge variant={pendingDepCount > 0 ? "wait" : "neu"}>{pendingDepCount}</Badge>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab("withdraw")}
+                      className="flex w-full items-center justify-between py-2.5 text-left transition hover:text-[var(--primary)]"
+                    >
+                      <span className="text-[var(--gray)]">Pending withdrawals</span>
+                      <Badge variant={pendingWdCount > 0 ? "wait" : "neu"}>{pendingWdCount}</Badge>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab("giveaways")}
+                      className="flex w-full items-center justify-between py-2.5 text-left transition hover:text-[var(--primary)]"
+                    >
+                      <span className="text-[var(--gray)]">Open lucky draws</span>
+                      <Badge variant={openDrawCount > 0 ? "ok" : "neu"}>{openDrawCount}</Badge>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab("promo")}
+                      className="flex w-full items-center justify-between py-2.5 text-left transition hover:text-[var(--primary)]"
+                    >
+                      <span className="text-[var(--gray)]">Promo &amp; bonus credits</span>
+                      <span className="font-extrabold tabular-nums">
+                        {formatPkr(promoSumPaisa + (wallet.totalPromoCreditedPaisa ?? 0))}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab("support")}
+                      className="flex w-full items-center justify-between py-2.5 text-left transition hover:text-[var(--primary)]"
+                    >
+                      <span className="text-[var(--gray)]">Open support tickets</span>
+                      <Badge variant={openTicketCount > 0 ? "info" : "ok"}>{openTicketCount}</Badge>
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setTab("summary")}
+                  className="mt-3 inline-flex h-9 w-full items-center justify-center rounded-xl bg-[var(--light)] text-xs font-extrabold text-[var(--primary)] transition hover:bg-[var(--tint)]"
+                >
+                  Full Financial Summary →
+                </button>
+              </section>
+            </div>
+
+            {/* Recent Activity & Announcements */}
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <section
+                className="animate-dash-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+                style={{ animationDelay: "460ms" }}
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-[var(--tint)] text-[var(--primary)]">
+                      <TrendingUp className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <h2 className="text-base font-extrabold">Recent activity</h2>
+                      <p className="text-[11px] text-[var(--gray)]">
+                        Latest {Math.min(5, data.ledger.length)} of {data.ledger.length} ledger entries
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {recentBalanceSpark.length >= 2 && <Sparkline values={recentBalanceSpark} />}
+                    <button
+                      type="button"
+                      onClick={() => setTab("history")}
+                      className="text-xs font-bold text-[var(--primary)] hover:underline"
+                    >
+                      View all →
+                    </button>
+                  </div>
+                </div>
                 {data.ledger.length === 0 ? (
-                  <p className="text-xs text-[var(--gray)]">
+                  <p className="rounded-xl bg-[var(--light)] p-4 text-xs text-[var(--gray)]">
                     No ledger transactions yet. Submit a deposit or redeem a promo code to begin.
                   </p>
                 ) : (
                   <ul className="divide-y divide-[var(--border)] text-xs">
-                    {data.ledger.slice(0, 5).map((e) => (
-                      <li key={e.id} className="flex items-center justify-between gap-2 py-2.5">
-                        <div>
-                          <div className="font-bold">{e.description}</div>
-                          <div className="text-[var(--gray)]">
-                            {new Date(e.createdAt).toLocaleString("en-GB")}
-                          </div>
-                        </div>
-                        <span
-                          className={`font-extrabold tabular-nums ${
-                            e.amountPaisa >= 0 ? "text-[var(--ok-t)]" : "text-[var(--bad-t)]"
-                          }`}
+                    {data.ledger.slice(0, 5).map((e) => {
+                      const isCredit = e.amountPaisa >= 0;
+                      return (
+                        <li
+                          key={e.id}
+                          className="flex items-center justify-between gap-3 rounded-xl px-1.5 py-2.5 transition hover:bg-[var(--light)]/60"
                         >
-                          {e.amountPaisa >= 0 ? "+" : ""}
-                          {formatPkr(e.amountPaisa)}
-                        </span>
-                      </li>
-                    ))}
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
+                                isCredit
+                                  ? "bg-[var(--ok-bg)] text-[var(--ok-t)]"
+                                  : "bg-[var(--bad-bg)] text-[var(--bad-t)]"
+                              }`}
+                            >
+                              {isCredit ? (
+                                <ArrowDownLeft className="h-3.5 w-3.5" />
+                              ) : (
+                                <ArrowUpRight className="h-3.5 w-3.5" />
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="truncate font-bold">{e.description}</div>
+                              <div className="text-[11px] text-[var(--gray)]">
+                                {new Date(e.createdAt).toLocaleString("en-GB")}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`shrink-0 font-extrabold tabular-nums ${
+                              isCredit ? "text-[var(--ok-t)]" : "text-[var(--bad-t)]"
+                            }`}
+                          >
+                            {isCredit ? "+" : ""}
+                            {formatPkr(e.amountPaisa)}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </section>
 
-              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-                <h2 className="mb-3 flex items-center gap-2 text-base font-extrabold">
-                  <Bell className="h-4 w-4 text-[var(--primary)]" /> Announcements
-                </h2>
+              <section
+                className="animate-dash-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+                style={{ animationDelay: "500ms" }}
+              >
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 text-base font-extrabold">
+                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-[var(--tint)] text-[var(--primary)]">
+                      <Bell className="h-4 w-4" />
+                    </span>
+                    Announcements
+                  </h2>
+                  <Badge variant="neu">{data.announcements.length} Notice{data.announcements.length === 1 ? "" : "s"}</Badge>
+                </div>
                 {data.announcements.length === 0 ? (
-                  <p className="text-xs text-[var(--gray)]">No active announcements right now.</p>
+                  <p className="rounded-xl bg-[var(--light)] p-4 text-xs text-[var(--gray)]">
+                    No active announcements right now. Check the WhatsApp Community card above or Support for updates.
+                  </p>
                 ) : (
                   <div className="flex flex-col gap-3">
                     {data.announcements.map((a) => (
-                      <div key={a.id} className="rounded-xl bg-[var(--light)] p-3.5">
-                        <div className="flex items-center justify-between gap-2">
+                      <div
+                        key={a.id}
+                        className={`rounded-xl border border-[var(--border)] bg-[var(--light)] p-3.5 transition hover:border-[var(--primary)]/35 ${
+                          a.pinned ? "border-l-4 border-l-[var(--primary)]" : ""
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <b className="text-xs font-extrabold">{a.title}</b>
-                          {a.pinned && <Badge variant="info">Pinned</Badge>}
+                          <div className="flex items-center gap-1.5">
+                            <Badge variant={a.type === "security" ? "bad" : a.type === "promo" ? "ok" : "info"}>
+                              {a.type}
+                            </Badge>
+                            {a.pinned && <Badge variant="info">Pinned</Badge>}
+                          </div>
                         </div>
                         <p className="mt-1 text-xs leading-relaxed text-[var(--gray)]">{a.body}</p>
+                        <div className="mt-1.5 text-[10px] text-[var(--gray)]">
+                          {new Date(a.createdAt).toLocaleDateString("en-GB")}
+                        </div>
                       </div>
                     ))}
                   </div>

@@ -509,10 +509,11 @@ export function AdminConsole({
                       promos.length,
                     ],
                   },
-                ].map((k) => (
+                ].map((k, idx) => (
                   <div
                     key={k.label}
-                    className="flex items-end justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+                    style={{ animationDelay: `${idx * 55}ms` }}
+                    className="animate-dash-in dash-stat-card flex items-end justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs"
                   >
                     <div>
                       <div className="text-xs font-bold text-[var(--gray)]">{k.label}</div>

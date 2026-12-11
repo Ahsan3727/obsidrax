@@ -175,16 +175,29 @@ function SignupWizard() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] px-4 py-7 text-[var(--text)]">
-      <div className="mx-auto flex max-w-5xl items-center justify-between pb-5">
+    <div className="relative min-h-screen overflow-hidden bg-[var(--bg)] px-4 py-7 text-[var(--text)]">
+      <div
+        aria-hidden="true"
+        className="animate-orb pointer-events-none absolute -left-24 top-12 h-72 w-72 rounded-full bg-[var(--primary)]/15 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="animate-orb pointer-events-none absolute -right-24 bottom-8 h-72 w-72 rounded-full bg-cyan-400/15 blur-3xl"
+        style={{ animationDelay: "-3.5s" }}
+      />
+      <div className="relative z-10 mx-auto flex max-w-5xl items-center justify-between pb-5">
         <Link href="/" className="text-sm font-extrabold text-[var(--primary)] hover:underline">
           ← Back to Sign In
         </Link>
         <ThemeToggle />
       </div>
 
-      <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[1fr_1.15fr]">
-        <aside className="flex flex-col justify-between rounded-3xl bg-gradient-to-br from-[#0b1f3a] via-[#2c3ea8] to-[#3f37c9] p-7 text-white shadow-xl">
+      <div className="relative z-10 mx-auto grid max-w-5xl gap-6 lg:grid-cols-[1fr_1.15fr]">
+        <aside className="animate-dash-in relative flex flex-col justify-between overflow-hidden rounded-3xl bg-gradient-to-br from-[#0b1f3a] via-[#2c3ea8] to-[#3f37c9] p-7 text-white shadow-2xl">
+          <div
+            aria-hidden="true"
+            className="animate-bar-shimmer pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-300 via-indigo-400 to-fuchsia-400"
+          />
           <div>
             <div className="flex items-center gap-2 text-xs font-extrabold tracking-widest text-cyan-300">
               <ShieldCheck className="h-4 w-4" /> OBSIDRAX MEMBER CARD
@@ -239,7 +252,10 @@ function SignupWizard() {
           </div>
         </aside>
 
-        <section className="rounded-3xl border border-[var(--border)] bg-[var(--card)] p-7 shadow-xl">
+        <section
+          className="animate-dash-in rounded-3xl border border-[var(--border)] bg-[var(--card)]/95 p-7 shadow-xl backdrop-blur-md"
+          style={{ animationDelay: "80ms" }}
+        >
           {signupBonusPkr > 0 && (
             <div className="mb-4 flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-[var(--ok-bg)] px-4 py-2.5 text-xs font-extrabold text-[var(--ok-t)]">
               <Sparkles className="h-4 w-4 shrink-0" />

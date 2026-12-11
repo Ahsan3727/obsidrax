@@ -68,11 +68,24 @@ function LoginForm() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-[var(--bg)] px-4 py-8 text-[var(--text)]">
-      <div className="mx-auto flex w-full max-w-md justify-end pb-4">
+    <div className="relative flex min-h-screen flex-col justify-center overflow-hidden bg-[var(--bg)] px-4 py-8 text-[var(--text)]">
+      <div
+        aria-hidden="true"
+        className="animate-orb pointer-events-none absolute -left-24 top-10 h-72 w-72 rounded-full bg-[var(--primary)]/15 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="animate-orb pointer-events-none absolute -right-24 bottom-10 h-72 w-72 rounded-full bg-cyan-400/15 blur-3xl"
+        style={{ animationDelay: "-3.5s" }}
+      />
+      <div className="relative z-10 mx-auto flex w-full max-w-md justify-end pb-4">
         <ThemeToggle />
       </div>
-      <div className="animate-rise mx-auto w-full max-w-md rounded-3xl border border-[var(--border)] bg-[var(--card)] p-7 shadow-xl">
+      <div className="animate-dash-in relative z-10 mx-auto w-full max-w-md overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--card)]/95 p-7 shadow-2xl backdrop-blur-md">
+        <div
+          aria-hidden="true"
+          className="animate-bar-shimmer pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#4361ee] via-cyan-400 to-[#3f37c9]"
+        />
         <div className="mb-6 flex items-center gap-3">
           <div className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-[#4361ee] to-[#3f37c9] font-extrabold text-white shadow-md">
             O
@@ -163,7 +176,7 @@ function LoginForm() {
           <button
             type="submit"
             disabled={loading}
-            className="mt-2 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] disabled:opacity-60"
+            className="mt-2 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-[var(--on-primary)] shadow-md transition hover:-translate-y-0.5 hover:brightness-110 disabled:opacity-60"
           >
             <LogIn className="h-4 w-4" />
             {loading ? "Signing in..." : "Sign In"}

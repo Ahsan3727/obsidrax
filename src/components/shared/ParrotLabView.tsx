@@ -20,6 +20,7 @@ import {
 import { useToast } from "@/components/Providers";
 import { Badge } from "@/components/ui/Badge";
 import { launchConfetti } from "@/components/ui/confetti";
+import { CycleProgressRing, ParrotHabitatArt } from "@/components/shared/ParrotArtwork";
 import {
   PARROT_CONCEPTS,
   computeParrotAccrualState,
@@ -567,355 +568,358 @@ export function ParrotLabView({
         })}
       </div>
 
-      {/* Animated Incubator Hero Spotlight */}
-      <section
-        className="animate-dash-in relative overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-br from-[#09152b] via-[#13244c] to-[#1f133b] p-5 text-white shadow-2xl sm:p-6"
-        style={{ animationDelay: "120ms" }}
-      >
+      {/* Ready-to-Collect Top Banner (only when active yields are claimable) */}
+      {isMemberView && totalClaimablePaisa > 0 && (
         <div
-          aria-hidden="true"
-          className="animate-bar-shimmer pointer-events-none absolute inset-x-0 top-0 h-1"
-          style={{ background: `linear-gradient(90deg, ${selected.colour}, #4cc9f0, #f72585)` }}
-        />
-        <div
-          aria-hidden="true"
-          className="animate-orb pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full blur-2xl"
-          style={{ backgroundColor: `${selected.colour}40` }}
-        />
-        <div
-          aria-hidden="true"
-          className="animate-orb pointer-events-none absolute -bottom-12 left-10 h-40 w-40 rounded-full bg-amber-400/20 blur-2xl"
-          style={{ animationDelay: "-3.2s" }}
-        />
-
-        <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-4">
-            {/* Spinning Halo & Floating Parrot + Wobbling Egg */}
-            <div className="relative grid h-24 w-24 shrink-0 place-items-center rounded-2xl border border-white/15 bg-white/10 backdrop-blur-md">
-              <div
-                aria-hidden="true"
-                className="animate-aura-spin absolute inset-1.5 rounded-full border border-dashed border-white/30"
-              />
-              <div
-                aria-hidden="true"
-                className="absolute inset-3 rounded-full opacity-45 blur-md"
-                style={{ backgroundColor: selected.colour }}
-              />
-              <div className="relative flex items-end gap-0.5">
-                <span className="animate-parrot-float inline-block text-4xl drop-shadow">
-                  {selected.parrotEmoji}
-                </span>
-                <span className="animate-egg-wobble inline-block text-2xl drop-shadow">
-                  {selected.eggEmoji}
-                </span>
-              </div>
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-cyan-200">
-                  <Sparkles className="h-3 w-3 text-amber-300" />
-                  Selected Habitat · {selected.name}
-                </span>
-                <span className="rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-200">
-                  {selected.dailySamplePct}% / Day · {selected.days}d Cycle
-                </span>
-              </div>
-              <h2 className="mt-2 text-lg font-extrabold tracking-tight sm:text-xl">
-                Every Parrot carries its own tier egg
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-300 sm:text-sm">
-                Tap any Parrot habitat card below to preview its live incubation schedule, daily PKR egg yield, and {selected.days}-day return.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-            {isMemberView && totalClaimablePaisa > 0 ? (
-              <button
-                type="button"
-                disabled={collectingId === "all"}
-                onClick={() => handleCollect()}
-                className="inline-flex h-11 items-center gap-2 rounded-2xl bg-emerald-400 px-5 text-xs font-extrabold text-slate-950 shadow-[0_10px_28px_rgba(52,211,153,0.45)] transition hover:-translate-y-0.5 hover:bg-emerald-300 disabled:opacity-60"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                {collectingId === "all"
-                  ? "Collecting..."
-                  : `Collect Ready (+${formatPkr(totalClaimablePaisa)})`}
-              </button>
-            ) : (
-              <div className="rounded-2xl border border-white/15 bg-black/25 px-4 py-2.5 text-right text-xs backdrop-blur-sm">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                  Selected Total Return
+          className="animate-dash-in relative overflow-hidden rounded-2xl border border-emerald-400/40 bg-gradient-to-r from-[#072a20] via-[#0c4a38] to-[#0a2538] p-4 text-white shadow-lg"
+          style={{ animationDelay: "100ms" }}
+        >
+          <div
+            aria-hidden="true"
+            className="animate-bar-shimmer pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-300 via-[#25D366] to-cyan-300"
+          />
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="relative flex h-3 w-3 shrink-0" aria-hidden="true">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-400" />
+              </span>
+              <div>
+                <div className="text-sm font-extrabold">
+                  {formatPkr(totalClaimablePaisa)} in Parrot Yields Ready to Collect
                 </div>
-                <div className="text-base font-extrabold text-cyan-300 tabular-nums">
-                  {(selected.dailySamplePct * selected.days).toFixed(0)}% Cycle Yield
+                <div className="text-xs text-emerald-100/80">
+                  Convert all accrued yields directly into your withdrawable wallet balance in one tap.
                 </div>
               </div>
-            )}
+            </div>
+            <button
+              type="button"
+              disabled={collectingId === "all"}
+              onClick={() => handleCollect()}
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-400 px-4 text-xs font-extrabold text-slate-950 shadow-[0_8px_24px_rgba(52,211,153,0.45)] transition hover:-translate-y-0.5 hover:bg-emerald-300 disabled:opacity-60"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {collectingId === "all" ? "Collecting..." : `Collect All (+${formatPkr(totalClaimablePaisa)})`}
+            </button>
           </div>
         </div>
-      </section>
+      )}
 
-      {/* Interactive Animated Tier Habitat Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {visibleConcepts.map((p, idx) => {
-          const isPicked = selected.id === p.id;
-          return (
-            <article
-              key={p.id}
-              onClick={() => {
-                setSelectedId(p.id);
-                setAmount(p.minPkr);
-              }}
-              style={{
-                borderTopColor: p.colour,
-                animationDelay: `${160 + idx * 55}ms`,
-                boxShadow: isPicked ? `0 16px 34px -16px ${p.colour}80` : undefined,
-              }}
-              className={`animate-dash-in dash-stat-card group flex cursor-pointer flex-col gap-3 rounded-2xl border border-[var(--border)] border-t-4 bg-[var(--card)] p-4 shadow-xs ${
-                isPicked ? "ring-2 ring-[var(--primary)]" : ""
-              } ${p.enabled === false ? "opacity-55" : ""}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-1.5 font-extrabold" style={{ color: p.colour }}>
-                  <span>{p.name}</span>
-                  {isPicked && (
-                    <span className="inline-block h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-emerald-400/30" />
-                  )}
-                </h2>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    isPicked
-                      ? "bg-[var(--primary)] text-[var(--on-primary)]"
-                      : "bg-[var(--light)] text-[var(--gray)]"
-                  }`}
-                >
-                  {p.enabled === false ? "Hidden" : isPicked ? "Selected" : `${p.days}d Cycle`}
-                </span>
-              </div>
+      {/* Split-Screen Designer Studio: Tier Collectible Gallery (Left) + Sticky Incubator Console (Right) */}
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.28fr_0.92fr]">
+        {/* Left Stage: Collectible Realistic Habitat Tier Cards */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {visibleConcepts.map((p, idx) => {
+            const isPicked = selected.id === p.id;
+            const totalCyclePct = (p.dailySamplePct * p.days).toFixed(0);
+            const activeForTier = enrichedPositions.filter(
+              (x) => x.pos.status === "active" && x.pos.tierId === p.id
+            ).length;
 
-              {/* Animated Habitat Chamber */}
-              <div
-                className="relative flex h-32 items-center justify-center gap-4 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--light)]"
-                style={{
-                  backgroundImage: `radial-gradient(circle at 50% 45%, ${p.colour}26, transparent 72%)`,
+            return (
+              <article
+                key={p.id}
+                onClick={() => {
+                  setSelectedId(p.id);
+                  setAmount(p.minPkr);
                 }}
-                aria-hidden="true"
+                style={{
+                  animationDelay: `${130 + idx * 55}ms`,
+                  borderColor: isPicked ? p.colour : undefined,
+                  boxShadow: isPicked ? `0 18px 36px -18px ${p.colour}88` : undefined,
+                }}
+                className={`animate-dash-in dash-stat-card group flex cursor-pointer flex-col overflow-hidden rounded-3xl border bg-[var(--card)] transition ${
+                  isPicked ? "border-2" : "border-[var(--border)]"
+                } ${p.enabled === false ? "opacity-55" : ""}`}
               >
-                {isPicked && (
-                  <div
-                    className="animate-aura-spin absolute h-24 w-24 rounded-full border-2 border-dashed opacity-45"
-                    style={{ borderColor: p.colour }}
-                  />
-                )}
-                <span
-                  className="animate-parrot-float relative z-10 inline-block text-5xl drop-shadow-sm transition-transform duration-300 group-hover:scale-110"
-                  style={{ animationDelay: `${(idx % 4) * -0.65}s` }}
+                {/* Obsidian Glass Showcase Stage */}
+                <div
+                  className="relative flex flex-col items-center justify-between overflow-hidden bg-gradient-to-b from-[#081224] via-[#0e1a33] to-[#08101f] px-4 pt-3.5 pb-2 text-white"
+                  style={{
+                    borderBottom: `2px solid ${p.colour}66`,
+                  }}
                 >
-                  {p.parrotEmoji}
-                </span>
-                <span
-                  className="animate-egg-wobble relative z-10 inline-block text-4xl drop-shadow-sm transition-transform duration-300 group-hover:scale-110"
-                  style={{ animationDelay: `${(idx % 4) * -0.45}s` }}
-                >
-                  {p.eggEmoji}
-                </span>
-                <span
-                  className="absolute bottom-1.5 right-2.5 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold tracking-widest text-[var(--gray)]"
-                >
-                  {p.tierLabel || "PARROT EGG"}
-                </span>
-              </div>
+                  <div className="relative z-10 flex w-full items-center justify-between gap-2">
+                    <span
+                      className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-slate-200 backdrop-blur-xs"
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: p.colour }}
+                      />
+                      Tier {String(idx + 1).padStart(2, "0")}
+                    </span>
 
-              <div className="flex items-baseline justify-between gap-2">
-                <div className="text-2xl font-extrabold tabular-nums" style={{ color: p.colour }}>
-                  {p.dailySamplePct}%{" "}
-                  <span className="text-xs font-semibold text-[var(--gray)]">egg rate / day</span>
-                </div>
-              </div>
+                    <div className="flex items-center gap-1.5">
+                      {activeForTier > 0 && (
+                        <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300">
+                          {activeForTier} Owned
+                        </span>
+                      )}
+                      <span
+                        className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold"
+                        style={
+                          isPicked
+                            ? { backgroundColor: p.colour, color: "#ffffff" }
+                            : { backgroundColor: "rgba(255,255,255,0.12)", color: "#e2e8f0" }
+                        }
+                      >
+                        {p.enabled === false ? "Hidden" : isPicked ? "Selected" : `${p.days}d`}
+                      </span>
+                    </div>
+                  </div>
 
-              <ul className="flex flex-col gap-1.5 text-xs text-[var(--gray)]">
-                <li className="flex justify-between border-b border-dashed border-[var(--border)] pb-1">
-                  <span>Tier range</span>
-                  <b className="text-[var(--text)] tabular-nums">{formatTierRange(p.minPkr, p.maxPkr)}</b>
-                </li>
-                <li className="flex justify-between border-b border-dashed border-[var(--border)] pb-1">
-                  <span>Cycle duration</span>
-                  <b className="text-[var(--text)]">{p.days} days</b>
-                </li>
-                <li className="flex justify-between">
-                  <span>Cycle rate total</span>
-                  <b className="text-[var(--text)]">{(p.dailySamplePct * p.days).toFixed(0)}%</b>
-                </li>
-              </ul>
-
-              <div className="mt-auto rounded-xl border border-[var(--border)] bg-[var(--light)] p-3">
-                <div className="mb-1.5 flex items-center justify-between text-xs font-bold">
-                  <span className="text-[var(--gray)]">🥚 Egg yield meter</span>
-                  <span style={{ color: p.colour }}>{p.dailySamplePct}%</span>
-                </div>
-                <div className="relative h-2.5 overflow-hidden rounded-full bg-[var(--border)]">
-                  <div
-                    className="animate-bar-reveal relative h-full rounded-full"
-                    style={{
-                      width: `${Math.min(100, (p.dailySamplePct / Math.max(10, maxRate)) * 100)}%`,
-                      backgroundColor: p.colour,
-                      animationDelay: `${idx * 65}ms`,
-                    }}
-                  >
-                    <div className="animate-bar-shimmer absolute inset-0" />
+                  {/* Layered 3D-Shaded Parrot + Nesting Egg Artwork */}
+                  <div className="relative flex w-full items-center justify-center py-1 transition-transform duration-300 group-hover:scale-[1.03]">
+                    <ParrotHabitatArt
+                      colour={p.colour}
+                      selected={isPicked}
+                      active={activeForTier > 0}
+                      className="h-36 w-52"
+                    />
                   </div>
                 </div>
-              </div>
-            </article>
-          );
-        })}
-      </div>
 
-      {/* Interactive Calculator & Activation Dock */}
-      <section
-        className="animate-dash-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs"
-        style={{ animationDelay: "280ms" }}
-      >
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <span
-              className="grid h-10 w-10 place-items-center rounded-xl text-xl"
-              style={{ backgroundColor: `${selected.colour}22` }}
-            >
-              {selected.parrotEmoji}
-            </span>
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-extrabold">
-                <Calculator className="h-4 w-4 text-[var(--primary)]" /> {selected.name}{" "}
-                {isMemberView ? "Purchase & Yield Calculator" : "Projection Calculator"}
-              </h2>
-              <p className="text-xs text-[var(--gray)]">
-                Slide or enter an amount to preview daily payouts and{" "}
-                {isMemberView
-                  ? "activate this tier directly from your deposit balance."
-                  : `${selected.days}-day figures for your selected tier.`}
-              </p>
-            </div>
-          </div>
-          {isMemberView && wallet && (
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3.5 py-2 text-right text-xs">
-              <div className="text-[10px] font-bold uppercase text-[var(--gray)]">Wallet Balance</div>
-              <div className="font-extrabold text-[var(--primary)] tabular-nums">{formatPkr(wallet.balancePaisa)}</div>
-            </div>
-          )}
+                {/* Card Details Body */}
+                <div className="flex flex-1 flex-col gap-3 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-extrabold tracking-tight" style={{ color: p.colour }}>
+                        {p.name}
+                      </h2>
+                      <div className="text-[11px] font-semibold text-[var(--gray)]">
+                        {p.tierLabel || "Official Hatchery Tier"} · {p.days}-day incubation
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-xl font-extrabold leading-none tabular-nums" style={{ color: p.colour }}>
+                        {p.dailySamplePct}%
+                      </div>
+                      <div className="mt-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--gray)]">
+                        Per Day
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-xl bg-[var(--light)] px-3 py-2">
+                      <div className="text-[10px] font-bold uppercase text-[var(--gray)]">Bracket</div>
+                      <div className="mt-0.5 font-extrabold text-[var(--text)] tabular-nums">
+                        {formatTierRange(p.minPkr, p.maxPkr)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-[var(--light)] px-3 py-2">
+                      <div className="text-[10px] font-bold uppercase text-[var(--gray)]">Cycle Total</div>
+                      <div className="mt-0.5 font-extrabold text-[var(--ok-t)] tabular-nums">
+                        +{totalCyclePct}% ROI
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Yield Power Bar */}
+                  <div className="mt-auto">
+                    <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-[var(--gray)]">
+                      <span>Egg Yield Strength</span>
+                      <span className="tabular-nums" style={{ color: p.colour }}>
+                        {p.dailySamplePct}% / 24h
+                      </span>
+                    </div>
+                    <div className="relative h-2 overflow-hidden rounded-full bg-[var(--light)]">
+                      <div
+                        className="animate-bar-reveal relative h-full rounded-full"
+                        style={{
+                          width: `${Math.min(100, (p.dailySamplePct / Math.max(10, maxRate)) * 100)}%`,
+                          backgroundColor: p.colour,
+                          animationDelay: `${idx * 65}ms`,
+                        }}
+                      >
+                        <div className="animate-bar-shimmer absolute inset-0" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
 
-        <form onSubmit={handleActivateTier} className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold">Amount (PKR)</label>
-              <span className="text-[11px] font-bold text-[var(--gray)] tabular-nums">
-                {formatTierRange(selected.minPkr, selected.maxPkr)}
-              </span>
-            </div>
-            <input
-              type="number"
-              min={selected.minPkr}
-              max={selected.maxPkr}
-              value={amount}
-              onChange={(e) => setAmount(Math.max(0, Number(e.target.value) || 0))}
-              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm font-bold tabular-nums"
+        {/* Right Sticky Dock: Live Incubation Preview + Stake Calculator + Activate */}
+        <aside
+          className="animate-dash-in overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--card)] shadow-xl xl:sticky xl:top-24"
+          style={{ animationDelay: "200ms" }}
+        >
+          {/* Dark Incubator Spotlight Header */}
+          <div
+            className="relative overflow-hidden bg-gradient-to-br from-[#071426] via-[#102344] to-[#1a1339] p-5 text-white"
+            style={{ borderBottom: `2px solid ${selected.colour}` }}
+          >
+            <div
+              aria-hidden="true"
+              className="animate-orb pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full blur-2xl"
+              style={{ backgroundColor: `${selected.colour}45` }}
             />
-            <input
-              type="range"
-              aria-label="Tier stake amount slider"
-              min={selected.minPkr}
-              max={selected.maxPkr}
-              step={Math.max(50, Math.round((selected.maxPkr - selected.minPkr) / 50))}
-              value={clampedAmount}
-              onChange={(e) => setAmount(Number(e.target.value))}
-              className="h-2 w-full cursor-pointer accent-[var(--primary)]"
-            />
-            <div className="flex flex-wrap gap-1.5">
-              {amountPresetPcts.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => setAmount(preset.val)}
-                  className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
-                    amount === preset.val
-                      ? "bg-[var(--primary)] text-[var(--on-primary)]"
-                      : "border border-[var(--border)] bg-[var(--light)] text-[var(--gray)] hover:text-[var(--text)]"
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-col justify-center rounded-2xl border border-[var(--border)] bg-[var(--light)] p-4">
-            <div className="text-xs font-semibold text-[var(--gray)]">Daily yield ({selected.dailySamplePct}%)</div>
-            <div className="mt-1 text-2xl font-extrabold tabular-nums" style={{ color: selected.colour }}>
-              PKR {dailyEstimate.toLocaleString("en-PK")}
-            </div>
-            <div className="mt-1 text-[11px] text-[var(--gray)]">Credited every 24h on Collect</div>
-          </div>
-
-          <div className="flex flex-col justify-center rounded-2xl border border-[var(--primary)]/25 bg-[var(--tint)]/45 p-4">
-            <div className="text-xs font-semibold text-[var(--gray)]">{selected.days}-day total return</div>
-            <div className="mt-1 text-2xl font-extrabold text-[var(--primary)] tabular-nums">
-              PKR {cycleTotal.toLocaleString("en-PK")}
-            </div>
-            <div className="mt-1 text-[11px] font-bold text-[var(--ok-t)]">
-              {(selected.dailySamplePct * selected.days).toFixed(0)}% cumulative cycle yield
-            </div>
-          </div>
-
-          {isMemberView && parrotEngine && parrotEngine.mode !== "disabled" && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-3 sm:col-span-3">
-              <div className="flex flex-col gap-0.5 text-xs text-[var(--gray)]">
-                <span>
-                  Mode:{" "}
-                  <b className="text-[var(--text)]">
-                    {parrotEngine.principalReturn ? "Principal Returns at Maturity" : "Package Consumed (Yield Only)"}
-                  </b>{" "}
-                  ·{" "}
-                  <b className="text-[var(--text)]">
-                    {parrotEngine.settlementMode === "auto_accrual"
-                      ? "Auto-accrual 24h (Manual Collect to Balance)"
-                      : "Daily Check-in Claim"}
-                  </b>
+            <div className="relative z-10 flex items-center justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-cyan-200">
+                  <Sparkles className="h-3 w-3 text-amber-300" />
+                  Live Hatchery Dock
                 </span>
-                {parrotEngine.requireRealDeposit && (
-                  <span>
-                    Remaining approved deposit capacity:{" "}
-                    <b className="text-[var(--ok-t)] tabular-nums">{formatPkr(remainingDepositCapPaisa)}</b>
-                  </span>
-                )}
+                <h2 className="mt-2 text-xl font-extrabold tracking-tight">{selected.name}</h2>
+                <p className="text-xs text-slate-300">
+                  {selected.dailySamplePct}% daily egg rate · {selected.days} days cycle
+                </p>
               </div>
-              <button
-                type="submit"
-                disabled={activating || selected.enabled === false}
-                className="inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--primary)] px-5 text-xs font-extrabold text-[var(--on-primary)] shadow-md transition hover:-translate-y-0.5 hover:brightness-110 disabled:opacity-60"
-              >
-                <Sparkles className="h-4 w-4" />
-                {activating ? "Activating Tier..." : `Activate ${selected.name} (${formatPkr(amount * 100)})`}
-              </button>
+              <CycleProgressRing
+                percent={Math.min(100, (selected.dailySamplePct / Math.max(10, maxRate)) * 100)}
+                colour={selected.colour}
+                size={68}
+                strokeWidth={6}
+                label={`${(selected.dailySamplePct * selected.days).toFixed(0)}%`}
+              />
             </div>
-          )}
-        </form>
 
-        <p className="mt-3 text-[11px] text-[var(--gray)]">
-          {parrotEngine?.mode === "disabled"
-            ? "Parrot Lab activations are currently paused by the Owner."
-            : parrotEngine?.mode === "reward_points"
-              ? "Active mode credits non-withdrawable Reward Credits every 24h when you click Collect."
-              : "Yields accrue automatically at your tier every 24 hours; click Collect to transfer accrued PKR directly into your wallet balance."}
-        </p>
-      </section>
+            <div className="relative z-10 mt-2 flex items-center justify-center rounded-2xl border border-white/10 bg-black/25 py-2 backdrop-blur-xs">
+              <ParrotHabitatArt colour={selected.colour} selected active className="h-36 w-56" />
+            </div>
+          </div>
 
+          {/* Allocation & Projection Form */}
+          <form onSubmit={handleActivateTier} className="flex flex-col gap-4 p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold">
+                <Calculator className="h-4 w-4 text-[var(--primary)]" />
+                {isMemberView ? "Configure Stake & Activate" : "Yield Projection Calculator"}
+              </h3>
+              {isMemberView && wallet && (
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--light)] px-3 py-1 text-right text-[11px]">
+                  <span className="text-[var(--gray)]">Wallet: </span>
+                  <b className="text-[var(--primary)] tabular-nums">{formatPkr(wallet.balancePaisa)}</b>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between text-xs">
+                <label htmlFor="parrot-stake-input" className="font-bold">
+                  Stake Amount (PKR)
+                </label>
+                <span className="font-bold text-[var(--gray)] tabular-nums">
+                  {formatTierRange(selected.minPkr, selected.maxPkr)}
+                </span>
+              </div>
+              <input
+                id="parrot-stake-input"
+                type="number"
+                min={selected.minPkr}
+                max={selected.maxPkr}
+                value={amount}
+                onChange={(e) => setAmount(Math.max(0, Number(e.target.value) || 0))}
+                className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--light)] px-3.5 text-base font-extrabold tabular-nums outline-none focus:border-[var(--primary)]"
+              />
+              <input
+                type="range"
+                aria-label="Tier stake amount slider"
+                min={selected.minPkr}
+                max={selected.maxPkr}
+                step={Math.max(50, Math.round((selected.maxPkr - selected.minPkr) / 50))}
+                value={clampedAmount}
+                onChange={(e) => setAmount(Number(e.target.value))}
+                className="h-2 w-full cursor-pointer accent-[var(--primary)]"
+              />
+              <div className="grid grid-cols-4 gap-1.5">
+                {amountPresetPcts.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setAmount(preset.val)}
+                    className={`h-8 rounded-xl text-[11px] font-extrabold transition ${
+                      amount === preset.val
+                        ? "bg-[var(--primary)] text-[var(--on-primary)]"
+                        : "border border-[var(--border)] bg-[var(--light)] text-[var(--gray)] hover:text-[var(--text)]"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Live Yield Projection Breakdown */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--light)] p-3.5">
+                <div className="text-[11px] font-semibold text-[var(--gray)]">
+                  Every 24h ({selected.dailySamplePct}%)
+                </div>
+                <div className="mt-1 text-lg font-extrabold tabular-nums" style={{ color: selected.colour }}>
+                  +PKR {dailyEstimate.toLocaleString("en-PK")}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-[var(--primary)]/25 bg-[var(--tint)]/45 p-3.5">
+                <div className="text-[11px] font-semibold text-[var(--gray)]">
+                  {selected.days}-Day Total Return
+                </div>
+                <div className="mt-1 text-lg font-extrabold text-[var(--primary)] tabular-nums">
+                  +PKR {cycleTotal.toLocaleString("en-PK")}
+                </div>
+              </div>
+            </div>
+
+            {isMemberView && parrotEngine && parrotEngine.mode !== "disabled" && (
+              <div className="flex flex-col gap-3 border-t border-[var(--border)] pt-3">
+                <div className="space-y-1 text-xs text-[var(--gray)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Principal policy</span>
+                    <b className="text-[var(--text)]">
+                      {parrotEngine.principalReturn ? "Returns at Maturity" : "Package Consumed"}
+                    </b>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Yield mode</span>
+                    <b className="text-[var(--text)]">
+                      {parrotEngine.settlementMode === "auto_accrual" ? "Auto 24h + Collect" : "Daily Check-in"}
+                    </b>
+                  </div>
+                  {parrotEngine.requireRealDeposit && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span>Deposit capacity left</span>
+                      <b className="text-[var(--ok-t)] tabular-nums">{formatPkr(remainingDepositCapPaisa)}</b>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={activating || selected.enabled === false}
+                  style={
+                    selected.enabled !== false && !activating
+                      ? { backgroundColor: selected.colour }
+                      : undefined
+                  }
+                  className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-5 text-sm font-extrabold text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-110 disabled:opacity-60"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  {activating ? "Activating Parrot..." : `Activate ${selected.name} (${formatPkr(amount * 100)})`}
+                </button>
+              </div>
+            )}
+
+            <p className="text-[11px] leading-relaxed text-[var(--gray)]">
+              {parrotEngine?.mode === "disabled"
+                ? "Parrot Lab activations are currently paused by the Owner."
+                : parrotEngine?.mode === "reward_points"
+                  ? "Active mode credits Reward Credits every 24h when you click Collect."
+                  : "Yields accrue automatically at your tier every 24 hours; click Collect to transfer accrued PKR directly into your wallet balance."}
+            </p>
+          </form>
+        </aside>
+      </div>
+
+      {/* Active Hatchery & Collected Yields Grid */}
       {isMemberView && (
         <section
-          className="animate-dash-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
-          style={{ animationDelay: "320ms" }}
+          className="animate-dash-in rounded-3xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xs"
+          style={{ animationDelay: "280ms" }}
         >
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -943,11 +947,11 @@ export function ParrotLabView({
           </div>
 
           {enrichedPositions.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[var(--border)] p-6 text-center text-xs text-[var(--gray)]">
-              You have no active Parrot tiers yet. Choose any tier above and click <b>Activate</b> using your deposit balance.
+            <div className="rounded-2xl border border-dashed border-[var(--border)] p-6 text-center text-xs text-[var(--gray)]">
+              You have no active Parrot tiers yet. Select any habitat above and click <b>Activate</b> using your deposit balance.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {enrichedPositions.map(({ pos, accrual }, idx) => {
                 const canClaimNow = pos.status === "active" && accrual.claimablePaisa > 0;
                 return (
@@ -961,50 +965,60 @@ export function ParrotLabView({
                       canClaimNow ? "ring-1 ring-emerald-400/50" : ""
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <div
-                          className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[var(--border)] bg-[var(--card)] text-2xl"
-                          style={{ backgroundColor: `${pos.tierColour}1a` }}
-                        >
-                          <span className={pos.status === "active" ? "animate-parrot-float inline-block" : ""}>
-                            {pos.parrotEmoji}
-                          </span>
+                        <div className="relative shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-[#081224] p-1">
+                          <ParrotHabitatArt
+                            colour={pos.tierColour}
+                            active={pos.status === "active"}
+                            className="h-14 w-20"
+                          />
                           {canClaimNow && (
-                            <span className="absolute -right-1 -top-1 flex h-3 w-3">
+                            <span className="absolute right-1.5 top-1.5 flex h-2.5 w-2.5">
                               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                              <span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-500" />
+                              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
                             </span>
                           )}
                         </div>
                         <div>
-                          <div className="text-sm font-extrabold">
-                            {pos.tierName} · {formatPkr(pos.amountPaisa)}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-extrabold">{pos.tierName}</span>
+                            <Badge
+                              variant={
+                                pos.status === "completed" ? "ok" : pos.status === "cancelled" ? "bad" : "info"
+                              }
+                            >
+                              {pos.status}
+                            </Badge>
+                          </div>
+                          <div className="mt-0.5 text-xs font-extrabold text-[var(--primary)] tabular-nums">
+                            {formatPkr(pos.amountPaisa)}
                           </div>
                           <div className="text-[11px] text-[var(--gray)]">
                             {pos.dailyRatePct}%/day ({formatPkr(pos.dailyPayoutPaisa)}/d) ·{" "}
-                            {pos.principalAction === "return" ? "Principal Returns" : "Package Consumed"}
+                            {pos.principalAction === "return" ? "Principal Returns" : "Consumed"}
                           </div>
                         </div>
                       </div>
-                      <Badge
-                        variant={
-                          pos.status === "completed" ? "ok" : pos.status === "cancelled" ? "bad" : "info"
-                        }
-                      >
-                        {pos.status}
-                      </Badge>
+
+                      <CycleProgressRing
+                        percent={accrual.progressPct}
+                        colour={pos.tierColour}
+                        size={56}
+                        strokeWidth={5}
+                        label={`${pos.daysClaimed}/${pos.totalDays}d`}
+                      />
                     </div>
 
                     <div>
                       <div className="mb-1.5 flex justify-between text-[11px] font-bold">
                         <span>
-                          Collected {pos.daysClaimed}/{pos.totalDays}d · Accrued {accrual.daysEarned}/{pos.totalDays}d
+                          Accrued {accrual.daysEarned}/{pos.totalDays}d · Collected {pos.daysClaimed}/{pos.totalDays}d
                         </span>
                         <span className={canClaimNow ? "text-[var(--ok-t)]" : "text-[var(--gray)]"}>
                           {pos.status === "active"
                             ? accrual.claimableDays > 0
-                              ? `${accrual.claimableDays}d ready`
+                              ? `${accrual.claimableDays}d ready now`
                               : `Next yield in ${formatCountdown(accrual.nextYieldAt, nowTick)}`
                             : pos.completedAt
                               ? `Ended ${new Date(pos.completedAt).toLocaleDateString("en-GB")}`

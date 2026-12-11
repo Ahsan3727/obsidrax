@@ -244,6 +244,52 @@ body {
   animation: auraSpin 16s linear infinite;
 }
 
+@keyframes wingBreathe {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(-2.5deg) scale(1.025);
+  }
+}
+
+@keyframes tailSway {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(3.2deg);
+  }
+}
+
+@keyframes moteRise {
+  0% {
+    transform: translateY(10px) scale(0.7);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-22px) scale(1.1);
+    opacity: 0;
+  }
+}
+
+.animate-wing-breathe {
+  animation: wingBreathe 3.2s ease-in-out infinite;
+}
+
+.animate-tail-sway {
+  animation: tailSway 3.8s ease-in-out infinite;
+}
+
+.animate-mote-rise {
+  animation: moteRise 3s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

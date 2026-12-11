@@ -199,6 +199,51 @@ body {
   animation: netRipple 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
+@keyframes parrotFloat {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(3deg);
+  }
+}
+
+@keyframes eggWobble {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg) scale(1);
+  }
+  25% {
+    transform: translateY(-2px) rotate(-6deg) scale(1.03);
+  }
+  75% {
+    transform: translateY(-2px) rotate(6deg) scale(1.03);
+  }
+}
+
+@keyframes auraSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-parrot-float {
+  animation: parrotFloat 3.1s ease-in-out infinite;
+}
+
+.animate-egg-wobble {
+  transform-origin: bottom center;
+  animation: eggWobble 2.8s ease-in-out infinite;
+}
+
+.animate-aura-spin {
+  animation: auraSpin 16s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
